@@ -328,6 +328,8 @@ function getLocation() {
   );
 }
 function onPosition(pos) {
+  // Simulator aktif: GPS sebenar TIDAK boleh overwrite posisi maya (elak sim statik)
+  if (simTimer) return;
   const c = pos.coords;
   S.userPos = [c.longitude, c.latitude];
   // Reset kelajuan bila GPS tak beri speed (elak tunjuk nilai lama semasa GPS hilang)
@@ -1823,7 +1825,12 @@ function simStart() {
   if (!S.route || !S.route.shape.length) { toast('Kira laluan dulu'); return; }
   simStop();
   S.simIdx = 0;
+  followMode = true;
   telLog('sim_start', 'simulasi bermula');
+  // Mula sim: letak posisi di titik mula laluan & tunjuk paparan navigasi
+  S.userPos = S.route.shape[0];
+  S.userMarker.setLngLat(S.userPos);
+  if (!S.navigating) startNavigation();
   // 1 titik shape setiap 400ms ≈ kelajuan realistik bergantung jarak antara titik
   simTimer = setInterval(() => {
     const shape = S.route.shape;
