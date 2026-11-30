@@ -1412,6 +1412,10 @@ function updateNavigation() {
   updateTravelledRoute(curIdx);
 
   // Reroute: map matching ringan + dua syarat.
+  // Semasa SIMULATOR aktif, reroute DIMATIKAN — sim ikut laluan sebenar,
+  // dan reroute akan kira laluan baru dari posisi maya (kacau sim).
+  if (simTimer) return;
+
   // Telemetry semalam: GPS telefon lazim ~80-99m dari garisan even bila pandu betul
   // (akurasi GPS bandar). Jadi guna MIN jarak ke window titik laluan, bukan 1 titik.
   const offRouteDist = minDistToShapeWindow(S.userPos, shape, curIdx, 12);
