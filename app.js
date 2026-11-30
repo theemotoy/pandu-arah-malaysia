@@ -1817,6 +1817,9 @@ function simStart() {
   simTimer = setInterval(() => {
     const shape = S.route.shape;
     if (S.simIdx >= shape.length - 1) {
+      // pastikan update terakhir di titik akhir (trigger ArrivalListener) sebelum berhenti
+      S.userPos = shape[shape.length - 1];
+      updateNavigation();
       simStop();
       toast('🏁 Simulasi selesai');
       return;
