@@ -1500,6 +1500,17 @@ function updateNavigation() {
     speak(instr);
   }
 
+  // ArrivalListener: step terakhir ialah "tiba" + kita dah sampai (< 30m) → trigger
+  if (next.type === 4 || next.text === 'Anda telah tiba' || next.dir === 'arrive') {
+    if (distToManeuver <= 30 && !S._arrived) {
+      S._arrived = true;
+      telLog('arrive', 'tiba di destinasi');
+      speak('Anda telah tiba di destinasi');
+      toast('🎉 Anda telah tiba!', 5000);
+      setTimeout(() => { if (S.navigating && S._arrived) stopNavigation(); }, 4000);
+    }
+  }
+
   const remaining = S.route.distance - distanceAlong(shape, 0, curIdx);
   $('naveta').textContent = etaText(remaining);
   $('navleft').textContent = 'Baki ' + fmtDist(Math.max(0, remaining));
