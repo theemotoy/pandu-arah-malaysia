@@ -178,6 +178,16 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
 #navinstruction { font-size:18px; font-weight:700; line-height:1.2; }
 #navdistance { font-size:13px; opacity:.85; margin-top:2px; }
 
+/* Light bar: preview maneuver seterusnya (gaya Waze) */
+#lightbar { display:flex; align-items:center; gap:6px; margin-top:6px;
+  background:rgba(255,255,255,.12); border-radius:8px; padding:5px 8px; }
+#lightbar.hidden { display:none; }
+.lb-label { font-size:10px; font-weight:700; text-transform:uppercase;
+  letter-spacing:.5px; background:rgba(255,255,255,.25); border-radius:4px;
+  padding:1px 5px; flex:0 0 auto; }
+#lightbar-next { font-size:12px; opacity:.95; font-weight:600;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
 /* ===== Bar bawah navigasi (satu bar bersatu: laju + ETA + Tamat) ===== */
 #navbottom { position:absolute; left:12px; right:12px; bottom:14px; z-index:7;
   display:flex; align-items:center; gap:12px;

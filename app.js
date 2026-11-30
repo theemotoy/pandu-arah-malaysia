@@ -1332,6 +1332,78 @@ function showAlternates() {
 }
 
 // ---- Navigasi turn-by-turn ----
+
+// ===== Keep Screen On (konsep SDK: ensure screen stays on during nav) =====
+// Skrin tak padam semasa navigasi — Safety-critical, 1 ciri wajib Waze/Maps.
+let wakeLock = null;
+async function keepScreenOn(on) {
+  try {
+    if (on && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+      telLog('wake_lock', 'skrin dikekalkan hidup');
+    } else if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch(e) { telLog('wake_lock_err', e.message || 'gagal'); }
+}
+// Re-acquire lepas visibility berubah (browser buang lock bila tab hidden)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.navigating && !wakeLock) keepScreenOn(true);
+});
+
+
+// ===== Background guidance (konsep SDK: NavInfoReceivingService) =====
+// Araahan bunyi terus keluar walaupun skrin padam / app di latar.
+// Teknik PWA: Web Audio "silent keepalive" — audio loop senyap supaya browser
+// anggap app sedang memainkan media (kebenaran background audio), plus
+// Media Session metadata supaya arahan TTS boleh main di latar.
+let keepAliveCtx = null;
+
+function startBackgroundAudio() {
+  try {
+    if (!('AudioContext' in window)) return;
+    if (!keepAliveCtx) keepAliveCtx = new AudioContext();
+    if (keepAliveCtx.state === 'suspended') keepAliveCtx.resume();
+    // Buffer senyap 1 saat, loop tanpa henti — browser benarkan audio di latar
+    const ctx = keepAliveCtx;
+    const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001; // hampir senyap, tapi "aktif"
+    src.connect(gain); gain.connect(ctx.destination);
+    src.start();
+    S._keepAliveSrc = src;
+    // Media Session: tunjuk "sedang navigasi" di notification bar Android
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: 'HalaTuju — Pandu Arah',
+        artist: 'Pandu arah aktif',
+        album: 'Navigasi',
+      });
+      navigator.mediaSession.playbackState = 'playing';
+    }
+    telLog('bg_audio', 'latar belakang aktif');
+  } catch(e) { telLog('bg_audio_err', e.message || 'gagal'); }
+}
+
+function stopBackgroundAudio() {
+  try {
+    if (S._keepAliveSrc) { S._keepAliveSrc.stop(); S._keepAliveSrc = null; }
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'paused';
+    }
+    telLog('bg_audio_stop', 'dihentikan');
+  } catch(e) {}
+}
+// Perlu "unlock" audio dari interaksi pengguna pertama (dasar autoplay)
+document.addEventListener('click', function unlock() {
+  startBackgroundAudio();
+  document.removeEventListener('click', unlock);
+}, { once: true });
+
 function startNavigation() {
   if (!S.route || !S.steps.length) return;
   S.navigating = true;
@@ -1351,10 +1423,14 @@ function startNavigation() {
   S._maxShapeIdx = null; // reset progres monotonik untuk trip baru
   S._offRouteSince = null; // reset pemasa reroute untuk trip baru
   S._arrived = false; // reset ArrivalListener untuk trip baru
+  keepScreenOn(true); // skrin kekal hidup semasa memandu
+  startBackgroundAudio(); // audio latar: arahan bunyi walaupun skrin padam
   updateNavigation();
 }
 function stopNavigation() {
   S.navigating = false;
+  keepScreenOn(false); // lepas skrin pulih normal
+  stopBackgroundAudio(); // henti audio latar
   $('navbanner').classList.add('hidden');
   $('searchbar').classList.remove('hidden');
   $('fab-stack').classList.remove('hidden');
@@ -1465,7 +1541,7 @@ function updateNavigation() {
     $('navmaneuver').innerHTML = maneuverSVG('arrive');
     $('navremaining').textContent = '';
     $('naveta').textContent = 'Tiba';
-    $('navleft').textContent = '0 m';
+    $('lightbar').classList.add('hidden');
     return;
   }
 
@@ -1484,13 +1560,17 @@ function updateNavigation() {
     + (exitInfo ? ' · ' + exitInfo : '');
   $('navmaneuver').innerHTML = maneuverSVG(next.dir);
 
-  // Papar "Kemudian:" (maneuver selepas yang ini) — macam Waze/Google Maps
+  // Light bar (gaya Waze): preview maneuver seterusnya dalam banner
   const nextNext = S.steps[nextStepNum + 1];
+  const lb = $('lightbar');
   if (nextNext) {
-    $('navremaining').textContent = 'Kemudian: ' + nextNext.text + (nextNext.name ? ' ke ' + nextNext.name : '');
+    $('lightbar-next').textContent = nextNext.text + (nextNext.name ? ' ke ' + nextNext.name : '');
+    lb.classList.remove('hidden');
   } else {
-    $('navremaining').textContent = fmtDist(Math.max(0, S.route.distance - distanceAlong(shape, 0, curIdx)));
+    lb.classList.add('hidden');
   }
+  // navremaining kini bebas — guna untuk baki jarak
+  $('navremaining').textContent = 'Baki ' + fmtDist(Math.max(0, S.route.distance - distanceAlong(shape, 0, curIdx)));
 
   // Sebut TTS hanya bila dekat simpang (jarak ≤ ambang), bukan sebaik step berubah.
   // Ambang berbeza ikut jenis maneuver: belok biasa ~80m, lebuh raya ~150m.
@@ -1519,7 +1599,6 @@ function updateNavigation() {
 
   const remaining = S.route.distance - distanceAlong(shape, 0, curIdx);
   $('naveta').textContent = etaText(remaining);
-  $('navleft').textContent = 'Baki ' + fmtDist(Math.max(0, remaining));
 
   // Bearing = arah jalan SEMASA (titik shape sekarang → titik seterusnya),
   // bukan arah ke simpang. Ini elak peta "berpusing" menghala simpang
