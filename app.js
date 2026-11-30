@@ -1210,7 +1210,17 @@ async function fetchRoute(from, to) {
       body: JSON.stringify(body),
     });
     const d = await resp.json();
-    if (!d.trip) { toast('Tiada laluan ditemui'); return; }
+    // RouteStatus macam Navigation SDK: bezakan sebab kegagalan
+    if (!resp.ok) {
+      telLog('route_status', 'HTTP ' + resp.status);
+      toast(resp.status >= 500 ? 'Server laluan sibuk. Cuba lagi.' : 'Ralat sambungan.');
+      return;
+    }
+    if (!d.trip) {
+      telLog('route_status', d.error ? 'error: ' + JSON.stringify(d.error).slice(0,150) : 'NO_ROUTE_FOUND');
+      toast('Tiada laluan ditemui ke destinasi ini');
+      return;
+    }
     const routes = [d.trip];
     if (d.alternates) d.alternates.forEach(a => routes.push(a.trip));
     S.allRoutes = routes.map(parseTrip);
@@ -1338,6 +1348,7 @@ function startNavigation() {
   S._navStart = null; // reset ETA baseline untuk trip baru
   S._maxShapeIdx = null; // reset progres monotonik untuk trip baru
   S._offRouteSince = null; // reset pemasa reroute untuk trip baru
+  S._arrived = false; // reset ArrivalListener untuk trip baru
   updateNavigation();
 }
 function stopNavigation() {
@@ -1352,6 +1363,7 @@ function stopNavigation() {
   const src = S.map.getSource('route');
   if (src) src.setData(emptyLine());
   if (S.destinationMarker) { S.destinationMarker.remove(); S.destinationMarker=null; }
+  S._arrived = false;
   S.dest = null; S.route = null; S.steps = []; S.allRoutes = []; S.stops = []; S.addStopMode = false;
   renderStops();
   speak('');
@@ -1412,6 +1424,7 @@ function updateNavigation() {
       S._lastReroute = Date.now();
       S._offRouteSince = null;
       telLog('reroute', 'tersasar ' + Math.round(offRouteDist) + 'm selama ' + Math.round(offRouteFor/1000) + 's');
+      toast('🔄 Laluan dikira semula', 2500); // RouteChangedListener (SDK)
       fetchRoute(S.userPos, [S.dest.lng, S.dest.lat]).then(() => {
         if (S.navigating) updateNavigation();
       });
@@ -1432,6 +1445,15 @@ function updateNavigation() {
     next = S.steps[S.stepIdx]; nextStepNum = S.stepIdx;
   }
   if (!next) {
+    // ArrivalListener (Navigation SDK): beritahu sekali, tamatkan pandu arah auto
+    if (!S._arrived) {
+      S._arrived = true;
+      telLog('arrive', 'tiba di destinasi');
+      speak('Anda telah tiba di destinasi');
+      toast('🎉 Anda telah tiba!', 5000);
+      // auto-tamat selepas 4 saat (macam Waze yang clear destinations bila tiba)
+      setTimeout(() => { if (S.navigating && S._arrived) stopNavigation(); }, 4000);
+    }
     $('navinstruction').textContent = 'Anda telah tiba di destinasi';
     $('navdistance').textContent = '—';
     $('navmaneuver').innerHTML = maneuverSVG('arrive');
@@ -1734,6 +1756,12 @@ function setupButtons() {
     });
   });
 
+  // ---- Simulator (debug): papar butang hanya bila ?sim=1 ----
+  if (new URLSearchParams(location.search).get('sim') === '1') {
+    $('simbtn').classList.remove('hidden');
+    $('simbtn').addEventListener('click', () => { simToggle(); $('quickmenu').classList.add('hidden'); });
+  }
+
   // ---- Pemilih suara ----
   $('voicebtn').addEventListener('click', () => { openVoiceModal(); $('quickmenu').classList.add('hidden'); });
   $('voice-test').addEventListener('click', () => {
@@ -1774,6 +1802,52 @@ function openVoiceModal() {
   $('voicemodal').classList.remove('hidden');
 }
 
+
+// ===== Simulator (konsep Navigation SDK: simulateLocationsAlongExistingRoute) =====
+// "Memandu" laluan secara maya untuk uji navigasi tanpa drive sebenar.
+// Aktif: URL ?sim=1 -> butang "Simulasi" muncul dalam menu Lagi.
+let simTimer = null;
+
+function simStart() {
+  if (!S.route || !S.route.shape.length) { toast('Kira laluan dulu'); return; }
+  simStop();
+  S.simIdx = 0;
+  telLog('sim_start', 'simulasi bermula');
+  // 1 titik shape setiap 400ms ≈ kelajuan realistik bergantung jarak antara titik
+  simTimer = setInterval(() => {
+    const shape = S.route.shape;
+    if (S.simIdx >= shape.length - 1) {
+      simStop();
+      toast('🏁 Simulasi selesai');
+      return;
+    }
+    S.simIdx += 1;
+    const [lng, lat] = shape[S.simIdx];
+    // Bearing dari titik sebelum -> semasa (untuk kelakuan realistik)
+    const prev = shape[S.simIdx - 1];
+    S.speed = Math.min(90, 30 + Math.random() * 30);
+    // Salurkan melalui onPosition-like path (guna updateNavigation terus)
+    S.userPos = [lng, lat];
+    S.userMarker.setLngLat(S.userPos);
+    S.userMarker.setRotation(bearingTo(prev, [lng, lat]));
+    updateNavigation();
+    updateSpeedDisplay();
+    // kamera ikut (followMode)
+    followBearing(bearingTo(prev, [lng, lat]));
+  }, 400);
+  toast('🧪 Simulasi dimulakan (kenderaan maya)', 4000);
+}
+
+function simStop() {
+  if (simTimer) { clearInterval(simTimer); simTimer = null; telLog('sim_stop', 'dihentikan'); }
+}
+
+function simToggle() {
+  if (simTimer) { simStop(); toast('Simulasi dihentikan'); }
+  else simStart();
+}
+
+// ---- Butang ----
 // ---- Daftar service worker + mula ----
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
