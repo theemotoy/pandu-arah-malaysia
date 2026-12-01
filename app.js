@@ -282,10 +282,26 @@ function toggleDark() {
 // OpenFreeMap liberty dah ada 'building-3d' tapi warna pucat & banyak bangunan
 // Malaysia tiada data ketinggian (render_height=0 → flat). Tambah lapisan sendiri
 // dengan fallback ketinggian supaya bangunan sentiasa nampak timbul.
+// Label malam OpenFreeMap terlalu gelap (kelabu 37-80 atas hitam) — tak sesuai untuk pemandu.
+// Naikkan kontras teks pada semua layer symbol selepas style dimuat.
+function boostNightLabels() {
+  if (!S.darkMode) return;
+  const st = S.map.getStyle();
+  if (!st || !st.layers) return;
+  for (const l of st.layers) {
+    if (l.type !== 'symbol' || !l.layout || !l.layout['text-field']) continue;
+    if (!S.map.getLayer(l.id)) continue;
+    // kekalkan hierarki: nama jalan/place lebih terang, oneway/ref ikut sama
+    S.map.setPaintProperty(l.id, 'text-color', '#e8e6e3');
+    if (l.paint && 'text-halo-color' in l.paint) S.map.setPaintProperty(l.id, 'text-halo-color', 'rgba(0,0,0,0.9)');
+  }
+}
+
 function addBuilding3DLayer() {
   // Guna sumber 'openmaptiles' yang dah ada dalam style liberty/dark
   const srcName = 'openmaptiles';
   if (!S.map.getSource(srcName)) return;
+  boostNightLabels();
   if (S.map.getLayer('building-3d-custom')) S.map.removeLayer('building-3d-custom');
   // Sembunyikan layer 3D asal (pucat) — kita guna lapisan sendiri yang lebih jelas
   if (S.map.getLayer('building-3d')) {
