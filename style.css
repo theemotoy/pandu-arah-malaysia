@@ -210,6 +210,10 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
   display:flex; align-items:center; justify-content:center; }
 #limitbox.hidden { display:none; }
 #limitbox span { font-weight:900; }
+/* Amaran had laju: bila kelajuan melebihi had, kotak bergetar merah */
+#limitbox.speed-over { background:#d93025; color:#fff; box-shadow:0 0 0 4px rgba(217,48,37,.35);
+  animation:limitPulse .6s ease-in-out infinite alternate; }
+@keyframes limitPulse { from { transform:scale(1); } to { transform:scale(1.12); } }
 
 /* Kluster ETA (tengah, fleksibel) */
 .eta-cluster { flex:1; min-width:0; }

@@ -1404,6 +1404,83 @@ document.addEventListener('click', function unlock() {
   document.removeEventListener('click', unlock);
 }, { once: true });
 
+
+// ===== 4 ciri daripada OsmAnd =====
+
+// 1) Auto-zoom ikut kelajuan: laju → zoom out nampak jauh, perlahan → zoom in
+let lastAutoZoom = 0;
+function autoZoomBySpeed() {
+  if (!S.navigating || !followMode) return;
+  const now = Date.now();
+  if (now - lastAutoZoom < 5000) return;
+  lastAutoZoom = now;
+  const spd = S.speed || 0;
+  let z = 17;
+  if (spd > 90) z = 15; else if (spd > 70) z = 15.5; else if (spd > 45) z = 16;
+  else if (spd > 25) z = 16.5;
+  try {
+    const cur = S.map.getZoom();
+    if (Math.abs(cur - z) > 0.4) S.map.jumpTo({ zoom: z });
+  } catch(e) {}
+}
+
+// 2) Auto day/night ikut waktu (19:00-07:00 gelap)
+function autoDayNight() {
+  const h = new Date().getHours();
+  const wantDark = (h >= 19 || h < 7);
+  if (S._autoDarkApplied === wantDark) return;
+  S._autoDarkApplied = wantDark;
+  // toggleDark() handle style reload + rebuild lapisan laluan/3D
+  try {
+    if (wantDark && !S.darkMode) toggleDark();
+    else if (!wantDark && S.darkMode) toggleDark();
+  } catch(e) {}
+}
+setInterval(autoDayNight, 60000);
+
+// 3) Amaran had laju: kotak jadi merah bila kelajuan melebihi had
+function updateSpeedWarning() {
+  const box = $('limitbox');
+  if (!box || box.classList.contains('hidden')) return;
+  const limit = parseInt($('limitval').textContent, 10);
+  if (!limit) return;
+  box.classList.toggle('speed-over', (S.speed || 0) > limit);
+}
+
+// 4) Trip recording (GPX)
+let tripRecorder = null;
+function startTripRecording() {
+  tripRecorder = { points: [], started: Date.now() };
+}
+function recordTripPoint() {
+  if (!tripRecorder || !S.userPos) return;
+  const now = Date.now();
+  const last = tripRecorder.points[tripRecorder.points.length - 1];
+  if (last && now - last.t < 3000) return; // 1 titik / 3 saat
+  const [lng, lat] = S.userPos;
+  tripRecorder.points.push({ lat, lng, t: now });
+}
+function stopTripRecording() {
+  if (!tripRecorder) return;
+  const pts = tripRecorder.points;
+  tripRecorder = null;
+  if (pts.length < 2) return;
+  const NL = String.fromCharCode(10);
+  let gpx = '<?xml version="1.0" encoding="UTF-8"?>' + NL + '<gpx version="1.1" creator="HalaTuju">' + NL + '<trk><name>HalaTuju trip</name><trkseg>' + NL;
+  for (const pt of pts) {
+    gpx += '<trkpt lat="' + pt.lat.toFixed(7) + '" lon="' + pt.lng.toFixed(7) + '"><time>' + new Date(pt.t).toISOString() + '</time></trkpt>' + NL;
+  }
+  gpx += '</trkseg></trk>' + NL + '</gpx>';
+  const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'halatuju-trip-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.gpx';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('📁 Jejak trip disimpan (GPX)');
+  telLog('trip_gpx', pts.length + ' titik');
+}
+
 function startNavigation() {
   if (!S.route || !S.steps.length) return;
   S.navigating = true;
@@ -1425,12 +1502,14 @@ function startNavigation() {
   S._arrived = false; // reset ArrivalListener untuk trip baru
   keepScreenOn(true); // skrin kekal hidup semasa memandu
   startBackgroundAudio(); // audio latar: arahan bunyi walaupun skrin padam
+  startTripRecording(); // rekod jejak GPX
   updateNavigation();
 }
 function stopNavigation() {
   S.navigating = false;
   keepScreenOn(false); // lepas skrin pulih normal
   stopBackgroundAudio(); // henti audio latar
+  stopTripRecording(); // simpan jejak GPX
   $('navbanner').classList.add('hidden');
   $('searchbar').classList.remove('hidden');
   $('fab-stack').classList.remove('hidden');
@@ -1471,6 +1550,7 @@ function nearestShapeIndex(shape, pos) {
 }
 
 function updateNavigation() {
+  if (S.navigating) { autoZoomBySpeed(); updateSpeedWarning(); recordTripPoint(); }
   if (!S.navigating || !S.userPos || !S.route) return;
   const shape = S.route.shape;
   let curIdx = nearestShapeIndex(shape, S.userPos);
