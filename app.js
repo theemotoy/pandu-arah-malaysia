@@ -1586,8 +1586,7 @@ function updateNavigation() {
   // Reroute: map matching ringan + dua syarat.
   // Semasa SIMULATOR aktif, reroute DIMATIKAN — sim ikut laluan sebenar,
   // dan reroute akan kira laluan baru dari posisi maya (kacau sim).
-  if (simTimer) return;
-
+  if (!simTimer) {
   // Telemetry semalam: GPS telefon lazim ~80-99m dari garisan even bila pandu betul
   // (akurasi GPS bandar). Jadi guna MIN jarak ke window titik laluan, bukan 1 titik.
   const offRouteDist = minDistToShapeWindow(S.userPos, shape, curIdx, 12);
@@ -1612,6 +1611,7 @@ function updateNavigation() {
     // kembali ke laluan — reset pemasa
     S._offRouteSince = null;
   }
+  } // (reroute dilangkau semasa simulator)
 
   // maneuver seterusnya = pertama dengan beginIndex > curIdx
   let next = null, nextStepNum = 0;
@@ -1846,6 +1846,38 @@ const VOICE_PRESETS = [
   { id: 'slow',    name: '🐢 Perlahan jelas', rate: 0.8,  pitch: 1.0 },
 ];
 
+// ---- Pemilih suara: Bahasa Melayu Malaysia sahaja ----
+// Keutamaan: ms-MY > ms-* > en-* (sebut BM lebih hampir drp id) > tiada voice (biar lang ms-MY)
+// Indonesia (id / in-ID) TIDAK PERNAH dipilih.
+function pickMalayVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = speechSynthesis.getVoices() || [];
+  const norm = l => (l || '').toLowerCase().replace('_', '-');
+  const isIndo = v => { const l = norm(v.lang); return l === 'id' || l.startsWith('id-') || l === 'in' || l.startsWith('in-'); };
+  const score = (v) => {
+    const l = norm(v.lang);
+    if (l === 'ms-my') return 100;
+    if (l === 'ms') return 90;
+    if (l.startsWith('ms-')) return 80;
+    if (l.startsWith('en-us') || l.startsWith('en-gb')) return 20; // fallback: Inggeris baca BM, bukan loghat Indonesia
+    return -1;
+  };
+  let best = null, bestScore = -1;
+  for (const v of voices) {
+    if (isIndo(v)) continue;
+    // elak suara "Google Indonesia" yang kadang dilabel salah
+    if (/indones|bahasa indonesia|id-ID/i.test(v.name || '')) continue;
+    const sc = score(v);
+    if (sc > bestScore) { best = v; bestScore = sc; }
+  }
+  return bestScore >= 20 ? best : null;
+}
+// pra-muat senarai suara (Chrome/Android isi secara async)
+if ('speechSynthesis' in window) {
+  speechSynthesis.onvoiceschanged = () => { S._voices = speechSynthesis.getVoices(); };
+  S._voices = speechSynthesis.getVoices();
+}
+
 function speak(text) {
   try {
     if (!('speechSynthesis' in window)) return;
@@ -1857,9 +1889,10 @@ function speak(text) {
     const preset = VOICE_PRESETS.find(p => p.id === (voicePrefs.preset || 'auto')) || VOICE_PRESETS[0];
     u.rate = preset.rate;
     u.pitch = preset.pitch;
-    const voices = speechSynthesis.getVoices();
-    const ms = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ms'));
-    if (ms) u.voice = ms;
+    // Pilih suara Bahasa Melayu MALAYSIA sahaja. Indonesia (id-ID) DITOLAK keras:
+    // Android sering jatuh ke suara id bila tiada ms-MY, dan loghatnya jauh berbeza.
+    const v = pickMalayVoice();
+    if (v) u.voice = v;
     speechSynthesis.speak(u);
   } catch(e) {}
 }
@@ -2025,7 +2058,11 @@ function simStart() {
     const [lng, lat] = shape[S.simIdx];
     // Bearing dari titik sebelum -> semasa (untuk kelakuan realistik)
     const prev = shape[S.simIdx - 1];
-    S.speed = Math.min(90, 30 + Math.random() * 30);
+    // Kelajuan SIM dari JARAK SEBENAR antara titik / 400ms (bukan rawak) → konsisten
+    const stepMeters = segDist(prev, [lng, lat]);
+    const kmh = (stepMeters / 400) * 3600;
+    // scale agar berasa macam memandu: kecilkan kerana shape points jarang (~20-40m)
+    S.speed = Math.max(0, Math.min(110, kmh));
     // Salurkan melalui onPosition-like path (guna updateNavigation terus)
     S.userPos = [lng, lat];
     S.userMarker.setLngLat(S.userPos);
