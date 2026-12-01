@@ -2061,6 +2061,8 @@ S.buildings3D = localStorage.getItem('halaTuju.buildings3D') !== '0';
 window.addEventListener('error', e => telLog('js_error', e.message + ' @' + (e.filename||'').split('/').pop() + ':' + e.lineno));
 window.addEventListener('unhandledrejection', e => telLog('promise_reject', String(e.reason).slice(0, 300)));
 
+// MapLibre dimuat sebagai module (async) — tunggu sedia sebelum init peta
+function bootApp() {
 initMap();
 setupSearch();
 setupVoiceSearch();
@@ -2071,6 +2073,9 @@ setupRnR();
 renderFavs();
 renderHistory();
 setupStats();
+}
+if (window.maplibregl) bootApp();
+else document.addEventListener('maplibre:ready', bootApp, { once: true });
 
 // Tarik trafik & insiden sekitar setiap 30 saat (sekali lokasi dah sedia)
 setInterval(() => {
