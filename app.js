@@ -2043,7 +2043,10 @@ function simStart() {
   S.userPos = S.route.shape[0];
   S.userMarker.setLngLat(S.userPos);
   if (!S.navigating) startNavigation();
-  // 1 titik shape setiap 400ms ≈ kelajuan realistik bergantung jarak antara titik
+  // Kadar tick: keseluruhan laluan dimainkan dalam 20-90 saat (ikut panjang laluan)
+  const totalSecs = S.route.duration || 60;
+  const playSecs = Math.max(20, Math.min(90, totalSecs * 0.25));
+  const tickMs = Math.max(120, Math.round((playSecs * 1000) / Math.max(1, S.route.shape.length - 1)));
   simTimer = setInterval(() => {
     const shape = S.route.shape;
     if (S.simIdx >= shape.length - 1) {
@@ -2058,11 +2061,15 @@ function simStart() {
     const [lng, lat] = shape[S.simIdx];
     // Bearing dari titik sebelum -> semasa (untuk kelakuan realistik)
     const prev = shape[S.simIdx - 1];
-    // Kelajuan SIM dari JARAK SEBENAR antara titik / 400ms (bukan rawak) → konsisten
+    // Kelajuan SIM: jarak segmen ÷ masa yang sepatutnya diambil untuk segmen itu,
+    // diambil dari TEMPOM laluan Valhalla (duration) — bukan rawak, bukan 400ms tetap.
+    // Faktor pecutan sim (berapa kali lebih laju drp realiti) ditentukan di simStart.
     const stepMeters = segDist(prev, [lng, lat]);
-    const kmh = (stepMeters / 400) * 3600;
-    // scale agar berasa macam memandu: kecilkan kerana shape points jarang (~20-40m)
-    S.speed = Math.max(0, Math.min(110, kmh));
+    const totalMeters = S.route.distance || distanceAlong(shape, 0, shape.length - 1) || 1;
+    const secPerMeter = (S.route.duration || 1) / totalMeters;    // saat per meter (realiti)
+    const realSec = stepMeters * secPerMeter;                      // saat realiti untuk segmen ini
+    const kmh = realSec > 0 ? (stepMeters / realSec) * 3.6 : 0;    // km/j ikut had jalan Valhalla
+    S.speed = Math.max(0, Math.min(130, kmh));
     // Salurkan melalui onPosition-like path (guna updateNavigation terus)
     S.userPos = [lng, lat];
     S.userMarker.setLngLat(S.userPos);
