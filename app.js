@@ -1269,6 +1269,8 @@ function parseTrip(trip) {
     text: (MANEUVER[m.type] || ['Terus','straight'])[0],
     dir: (MANEUVER[m.type] || ['Terus','straight'])[1],
     beginIndex: m.begin_shape_index,
+    endIndex: m.end_shape_index,
+    time: m.time || 0,             // saat Valhalla anggap untuk segmen ini (ikut had jalan)
     location: shape[m.begin_shape_index] || shape[0],
     name: (m.street_names && m.street_names[0]) || '',
     // Panduan susur (exit number) + arah papan tanda (toward)
@@ -2033,6 +2035,24 @@ function openVoiceModal() {
 // Aktif: URL ?sim=1 -> butang "Simulasi" muncul dalam menu Lagi.
 let simTimer = null;
 
+// Kelajuan simulasi untuk titik idx: cari maneuver yang merangkumi idx,
+// km/j = panjang maneuver / tempoh maneuver (Valhalla dah kirakan ikut had jalan).
+// + sikit variasi (±6%) supaya meter tak beku macam patung.
+function simSpeedKmh(idx, fallbackStepMeters) {
+  const steps = S.steps || [];
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i];
+    const b = st.beginIndex ?? 0;
+    const e = st.endIndex ?? (i + 1 < steps.length ? steps[i+1].beginIndex : Infinity);
+    if (idx >= b && idx < e && st.time > 0) {
+      const len = distanceAlong(S.route.shape, b, Math.min(e, S.route.shape.length - 1));
+      if (len > 0) return Math.max(0, Math.min(130, (len / st.time) * 3.6 * (0.94 + Math.random() * 0.12)));
+    }
+  }
+  // fallback: 50 km/j bandar
+  return 50 * (0.94 + Math.random() * 0.12);
+}
+
 function simStart() {
   if (!S.route || !S.route.shape.length) { toast('Kira laluan dulu'); return; }
   simStop();
@@ -2065,11 +2085,7 @@ function simStart() {
     // diambil dari TEMPOM laluan Valhalla (duration) — bukan rawak, bukan 400ms tetap.
     // Faktor pecutan sim (berapa kali lebih laju drp realiti) ditentukan di simStart.
     const stepMeters = segDist(prev, [lng, lat]);
-    const totalMeters = S.route.distance || distanceAlong(shape, 0, shape.length - 1) || 1;
-    const secPerMeter = (S.route.duration || 1) / totalMeters;    // saat per meter (realiti)
-    const realSec = stepMeters * secPerMeter;                      // saat realiti untuk segmen ini
-    const kmh = realSec > 0 ? (stepMeters / realSec) * 3.6 : 0;    // km/j ikut had jalan Valhalla
-    S.speed = Math.max(0, Math.min(130, kmh));
+    S.speed = simSpeedKmh(S.simIdx, stepMeters);
     // Salurkan melalui onPosition-like path (guna updateNavigation terus)
     S.userPos = [lng, lat];
     S.userMarker.setLngLat(S.userPos);
