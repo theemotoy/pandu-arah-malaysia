@@ -1500,7 +1500,7 @@ function startNavigation() {
   // Kamera: zoom ikut kelajuan (bukan 17 tetap), lalu pastikan gelung pursuit (60fps) hidup
   S.map.jumpTo({ zoom: zoomForSpeed(S.speed), pitch: 45, padding: { top: Math.round(window.innerHeight * 0.52), bottom: Math.round(window.innerHeight * 0.08), left: 60, right: 80 } });
   arrowZoom = zoomForSpeed(S.speed);
-  if (arrowTarget && !arrowRafOn) { arrowRafOn = true; arrowLastT = 0; requestAnimationFrame(arrowFrame); }
+  if (arrowTarget && !arrowRafOn) { arrowRafOn = true; arrowLastT = 0; arrowVel = [0,0]; arrowLastTarget = arrowTarget; requestAnimationFrame(arrowFrame); }
   S._lastStep = -1;
   S._lastSpoken = false;
   S._navStart = null; // reset ETA baseline untuk trip baru
@@ -1842,6 +1842,7 @@ function smoothMoveTo(pos, headingDeg, opts) {
     arrowHeadingTarget = arrowHeadingRendered;
     if (S.userMarker) { S.userMarker.setLngLat(to); S.userMarker.setRotation(arrowHeadingRendered); }
     arrowZoom = zoomForSpeed(S.speed);
+    arrowVel = [0, 0]; arrowLastTarget = to; arrowLastTargetT = performance.now();
     if (followMode && S.navigating) followBearing(arrowHeadingRendered, to, arrowZoom);
     return;
   }
@@ -1863,23 +1864,46 @@ function damp(current, target, rate, dt) {
   return current + (target - current) * (1 - Math.exp(-rate * dt));
 }
 
+// Halaju semasa (unit darjah / saat) - supaya gerakan ANTARA tick adalah HALAJU TETAP
+// (macam kereta sebenar), bukan mengejar sasaran secara mendadak.
+let arrowVel = [0, 0];
+let arrowLastTarget = null;
+let arrowLastTargetT = 0;
 let arrowLastT = 0;
+
 function arrowFrame(now) {
   if (!arrowTarget || !S.userMarker) { arrowRafOn = false; return; }
-  // kalau tiada tick baharu > 1.6s (GPS hilang / sim berhenti), hentikan gelung
   if (!S.navigating && !simTimer) { arrowRafOn = false; return; }
   const dt = arrowLastT ? Math.min(0.1, (now - arrowLastT) / 1000) : 0.016;
   arrowLastT = now;
-  // Marker: ikut sasaran (lerp). Kamera nanti ikut marker.
-  const k = 1 - Math.exp(-6 * dt);      // ~98% sampai dalam 0.65s
-  arrowRendered = [ arrowRendered[0] + (arrowTarget[0] - arrowRendered[0]) * k,
-                    arrowRendered[1] + (arrowTarget[1] - arrowRendered[1]) * k ];
+
+  // 1) Sasaran berubah? (tick GPS/sim baharu) -> kira halaju dari sasaran lama ke baru
+  if (arrowTarget !== arrowLastTarget) {
+    const tSec = Math.max(0.2, (now - arrowLastTargetT) / 1000);
+    if (arrowLastTarget && tSec < 3) {
+      arrowVel = [ (arrowTarget[0] - arrowLastTarget[0]) / tSec, (arrowTarget[1] - arrowLastTarget[1]) / tSec ];
+    }
+    arrowLastTarget = arrowTarget; arrowLastTargetT = now;
+  }
+
+  // 2) Gerak dengan HALAJU TETAP (interpolasi linear = lancar) ...
+  let lng = arrowRendered[0] + arrowVel[0] * dt;
+  let lat = arrowRendered[1] + arrowVel[1] * dt;
+  // 3) ...+ pembetulan perlahan ke arah sasaran (elak terlampau/tertinggal)
+  const corr = 1 - Math.exp(-2.5 * dt);
+  lng += (arrowTarget[0] - lng) * corr;
+  lat += (arrowTarget[1] - lat) * corr;
+  arrowRendered = [lng, lat];
   S.userMarker.setLngLat(arrowRendered);
+
+  // putaran: sama - halaju sudut + pembetulan
   if (arrowHeadingTarget != null) {
     const dh = ((arrowHeadingTarget - arrowHeadingRendered + 540) % 360) - 180;
-    arrowHeadingRendered = (arrowHeadingRendered + dh * k + 360) % 360;
+    const kr = 1 - Math.exp(-4 * dt);
+    arrowHeadingRendered = (arrowHeadingRendered + dh * kr + 360) % 360;
     S.userMarker.setRotation(arrowHeadingRendered);
   }
+
   // zoom dihaluskan (bukan lompatan)
   const zt = zoomForSpeed(S.speed);
   arrowZoom = damp(arrowZoom, zt, 1.5, dt);
