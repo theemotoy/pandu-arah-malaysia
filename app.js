@@ -1827,6 +1827,7 @@ let arrowZoom = 17;
 let arrowRafOn = false;
 let arrowAvgTick = 1000;    // purata interval tik (ms), dikira sendiri
 let arrowLastTickAt = 0;    // masa tik GPS terakhir datang
+let arrowVel = [0, 0];      // halaju semasa (darjah/saat) - untuk extrapolate bila GPS lambat
 
 // Sediakan tik GPS/sim baharu. Fungsi ini TIDAK melukis - gelung rAF yang melukis.
 function smoothMoveTo(pos, headingDeg, opts) {
@@ -1887,14 +1888,26 @@ function arrowFrame(now) {
   // kekalkan di sasaran (jangan extrapolate melampaui GPS - elak arrow melayang).
   const span = Math.max(120, arrowCur.t - arrowPrev.t);
   let f = (now - arrowPrev.t) / span;
-  if (f >= 1) {
-    // dah sampai sasaran; tunggu tik seterusnya (marker berhenti - itu betul, kereta pun begitu)
-    if (now - arrowCur.t > 4000) { arrowRafOn = false; return; } // GPS hilang lama - henti gelung
-    f = 1;
-  }
+  const late = f >= 1;   // dah sampai sasaran tapi tik seterusnya belum datang (GPS lambat)
   if (f < 0) f = 0;
-  arrowRendered = [ arrowPrev.pos[0] + (arrowCur.pos[0] - arrowPrev.pos[0]) * f,
-                    arrowPrev.pos[1] + (arrowCur.pos[1] - arrowPrev.pos[1]) * f ];
+  if (late) {
+    // JANGAN berhenti menunggu GPS - kereta tak berhenti. Extrapolate pada HALAJU terkini
+    // tetapi semakin perlahan (redaman) supaya tak melampau jauh kalau GPS hilang lama.
+    const over = now - arrowCur.t;                       // ms sejak sampai
+    if (over > 4000) { arrowRafOn = false; return; }     // GPS hilang >4s - henti gelung
+    const dtLate = Math.min(0.1, (now - (arrowFrame._lt || now)) / 1000) || 0.016;
+    arrowFrame._lt = now;
+    const decay = Math.exp(-over / 1200);                 // 1.2s: halaju susut ~50%
+    arrowRendered = [ arrowRendered[0] + (arrowVel[0] * dtLate) * decay,
+                      arrowRendered[1] + (arrowVel[1] * dtLate) * decay ];
+  } else {
+    arrowFrame._lt = now;
+    const vx = (arrowCur.pos[0] - arrowPrev.pos[0]) / (span / 1000);
+    const vy = (arrowCur.pos[1] - arrowPrev.pos[1]) / (span / 1000);
+    arrowVel = [vx, vy];
+    arrowRendered = [ arrowPrev.pos[0] + (arrowCur.pos[0] - arrowPrev.pos[0]) * f,
+                      arrowPrev.pos[1] + (arrowCur.pos[1] - arrowPrev.pos[1]) * f ];
+  }
   S.userMarker.setLngLat(arrowRendered);
   if (arrowHeadingTo != null) {
     const dh = ((arrowHeadingTo - arrowHeadingFrom + 540) % 360) - 180;
