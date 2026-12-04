@@ -1826,6 +1826,7 @@ let arrowHeadingFrom = null, arrowHeadingTo = null;
 let arrowZoom = 17;
 let arrowRafOn = false;
 let arrowAvgTick = 1000;    // purata interval tik (ms), dikira sendiri
+let arrowLastTickAt = 0;    // masa tik GPS terakhir datang
 
 // Sediakan tik GPS/sim baharu. Fungsi ini TIDAK melukis - gelung rAF yang melukis.
 function smoothMoveTo(pos, headingDeg, opts) {
@@ -1849,16 +1850,18 @@ function smoothMoveTo(pos, headingDeg, opts) {
     if (followMode && S.navigating) followBearing(arrowHeadingRendered, to, arrowZoom);
     return;
   }
-  // Tik lepas -> menjadi titik asal; tik baharu -> sasaran
-  if (arrowCur) {
-    // kira purata interval tik (untuk jangkaan bila tik seterusnya lambat)
-    arrowAvgTick = arrowAvgTick * 0.7 + Math.max(200, now - arrowCur.t) * 0.3;
-    arrowPrev = arrowCur;
-  } else {
-    arrowPrev = { pos: arrowRendered, t: now - arrowAvgTick };
+  // Tik baharu -> sasaran. ASAL mesti POSISI YANG DIPAPAR SEKARANG (bukan tik lepas),
+  // jika tidak marker melompat ke tik lepas serta-merta bila tik tiba (lompatan kasar).
+  if (arrowLastTickAt) {
+    arrowAvgTick = arrowAvgTick * 0.7 + Math.max(200, now - arrowLastTickAt) * 0.3;
   }
-  arrowCur = { pos: to, t: now };
-  if (headingDeg != null) { arrowHeadingFrom = arrowHeadingRendered; arrowHeadingTo = headingDeg; }
+  arrowLastTickAt = now;
+  // Interpolasi MULA sekarang, SAMPAI sejurus sebelum tik seterusnya dijangka.
+  // Asal = posisi dipapar sekarang (bukan tik lepas) -> tiada lompatan bila tik tiba.
+  arrowPrev = { pos: arrowRendered, t: now };
+  arrowCur = { pos: to, t: now + Math.max(300, arrowAvgTick * 0.85) };  // masa SAMPAI (bukan masa tik datang)
+  arrowHeadingFrom = arrowHeadingRendered;
+  if (headingDeg != null) arrowHeadingTo = headingDeg; else arrowHeadingTo = null;
   if (!arrowRafOn) { arrowRafOn = true; requestAnimationFrame(arrowFrame); }
 }
 
