@@ -1886,11 +1886,14 @@ function arrowFrame(now) {
     arrowLastTarget = arrowTarget; arrowLastTargetT = now;
   }
 
-  // 2) Gerak dengan HALAJU TETAP (interpolasi linear = lancar) ...
+  // Jika GPS senyap > 2.5s (berhenti/hilang), reddam halaju ke 0 - jangan terus meluncur
+  if (now - arrowLastTargetT > 2500) { arrowVel[0] *= 0.85; arrowVel[1] *= 0.85; }
+  // 2) Gerak dengan HALAJU (interpolasi linear = lancar) ...
   let lng = arrowRendered[0] + arrowVel[0] * dt;
   let lat = arrowRendered[1] + arrowVel[1] * dt;
-  // 3) ...+ pembetulan perlahan ke arah sasaran (elak terlampau/tertinggal)
-  const corr = 1 - Math.exp(-2.5 * dt);
+  // 3) ...+ pembetulan LEMBUT ke arah sasaran. Rate mesti rendah supaya HALAJU menguasai
+  // (kalau rate tinggi, marker sampai sasaran & nyaris berhenti sebelum tick seterusnya = judder).
+  const corr = 1 - Math.exp(-0.7 * dt);
   lng += (arrowTarget[0] - lng) * corr;
   lat += (arrowTarget[1] - lat) * corr;
   arrowRendered = [lng, lat];
