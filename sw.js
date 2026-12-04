@@ -1,4 +1,4 @@
-const CACHE = 'hala-tuju-v51';
+const CACHE = 'hala-tuju-v52';
 const SHELL = [
   './index.html',
   './style.css',

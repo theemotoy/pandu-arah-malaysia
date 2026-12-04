@@ -160,6 +160,8 @@ function initMap() {
     style: style,
     center: [101.6942, 3.1390], // Kuala Lumpur
     zoom: 12,
+    fadeDuration: 0, // tiada fade tile -> tiada berkelip semasa kamera bergerak
+    maxPitch: 60,
   });
   S.map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'bottom-left');
 
@@ -1423,22 +1425,8 @@ document.addEventListener('click', function unlock() {
 
 // ===== 4 ciri daripada OsmAnd =====
 
-// 1) Auto-zoom ikut kelajuan: laju → zoom out nampak jauh, perlahan → zoom in
-let lastAutoZoom = 0;
-function autoZoomBySpeed() {
-  if (!S.navigating || !followMode) return;
-  const now = Date.now();
-  if (now - lastAutoZoom < 5000) return;
-  lastAutoZoom = now;
-  const spd = S.speed || 0;
-  let z = 17;
-  if (spd > 90) z = 15; else if (spd > 70) z = 15.5; else if (spd > 45) z = 16;
-  else if (spd > 25) z = 16.5;
-  try {
-    const cur = S.map.getZoom();
-    if (Math.abs(cur - z) > 0.4) S.map.jumpTo({ zoom: z });
-  } catch(e) {}
-}
+// 1) Auto-zoom ikut kelajuan: kini dihaluskan setiap frame dalam arrowFrame (zoomForSpeed).
+//    Tiada jumpTo mendadak -> tiada lompatan zoom semasa memandu.
 
 // 2) Auto day/night ikut waktu (19:00-07:00 gelap)
 function autoDayNight() {
@@ -1509,7 +1497,10 @@ function startNavigation() {
   $('speedbox').classList.remove('hidden');
   $('limitbox').classList.remove('hidden');
   followMode = true;
-  S.map.jumpTo({ zoom: 17, pitch: 45, padding: { top: Math.round(window.innerHeight * 0.52), bottom: Math.round(window.innerHeight * 0.08), left: 60, right: 80 } });
+  // Kamera: zoom ikut kelajuan (bukan 17 tetap), lalu pastikan gelung pursuit (60fps) hidup
+  S.map.jumpTo({ zoom: zoomForSpeed(S.speed), pitch: 45, padding: { top: Math.round(window.innerHeight * 0.52), bottom: Math.round(window.innerHeight * 0.08), left: 60, right: 80 } });
+  arrowZoom = zoomForSpeed(S.speed);
+  if (arrowTarget && !arrowRafOn) { arrowRafOn = true; arrowLastT = 0; requestAnimationFrame(arrowFrame); }
   S._lastStep = -1;
   S._lastSpoken = false;
   S._navStart = null; // reset ETA baseline untuk trip baru
@@ -1567,7 +1558,7 @@ function nearestShapeIndex(shape, pos) {
 }
 
 function updateNavigation() {
-  if (S.navigating) { autoZoomBySpeed(); updateSpeedWarning(); recordTripPoint(); }
+  if (S.navigating) { updateSpeedWarning(); recordTripPoint(); }
   if (!S.navigating || !S.userPos || !S.route) return;
   const shape = S.route.shape;
   let curIdx = nearestShapeIndex(shape, S.userPos);
@@ -1822,19 +1813,19 @@ let lastMapInteraction = 0;
 // Waze/Maps-style: anak panah duduk ~68-70% ke bawah skrin.
 // Dalam MapLibre, padding.atas BESAR = center peta (anak panah) ditolak ke BAWAH.
 // ---- Anak panah lancar (gaya Waze/Maps) ----
-// GPS datang kira-kira 1x setiap saat. Kalau setLngLat terus, anak panah melompat 1x/saat (kasar).
-// Simpan SASARAN; satu gelung requestAnimationFrame (60fps) menggerakkan marker + kamera
-// ke arah sasaran dengan meredaman; putaran ikut laluan sudut terpendek.
-let arrowAnim = null;           // { from, to, start, dur, heading }
-let arrowRendered = null;       // posisi yang dipapar sekarang (yang dihaluskan)
-let arrowHeadingRendered = 0;   // putaran yang dipapar sekarang
-const arrowRaf = { id: null };
+// GPS datang ~1x/saat. Kalau setLngLat terus, anak panah melompat 1x/saat (kasar).
+// Model "pursuit": setiap FRAME (60fps) marker & kamera bergerak sebahagian kecil ke arah
+// SASARAN terkini. Tiada mula/tamat animasi -> tiada beku antara tick -> tiada judder.
+let arrowTarget = null;         // sasaran posisi (dari GPS/sim, sudah snap ke laluan)
+let arrowHeadingTarget = null;  // sasaran putaran (darjah)
+let arrowRendered = null;       // posisi dipapar sekarang
+let arrowHeadingRendered = 0;   // putaran dipapar sekarang
+let arrowZoom = 17;              // zoom semasa (dihaluskan)
+let arrowRafOn = false;
 
-// Sediakan sasaran baharu; fungsi ini TIDAK melukis - gelung rAF yang melukis.
+// Sediakan sasaran baharu. Fungsi ini TIDAK melukis - gelung rAF yang melukis.
 function smoothMoveTo(pos, headingDeg, opts) {
-  if (!S.userMarker) return;
   opts = opts || {};
-  const from = arrowRendered || pos;
   let to = pos;
   // Snap ke laluan semasa navigasi: anak panah melekat pada jalan (dalam 60m sahaja)
   if (S.navigating && S.route && S.route.shape && S.route.shape.length) {
@@ -1842,52 +1833,66 @@ function smoothMoveTo(pos, headingDeg, opts) {
     const snap = S.route.shape[idx];
     if (snap && segDist(pos, snap) < 60) to = snap;
   }
-  const dist = segDist(from, to);
-  // Tempoh ikut jarak supaya gerakan konsisten (500-1400ms untuk lompatan 1Hz)
-  const dur = opts.instant ? 0 : Math.min(1400, Math.max(500, dist * 25));
-  if (dur === 0) {
+  arrowTarget = to;
+  if (headingDeg != null) arrowHeadingTarget = headingDeg;
+  if (!arrowRendered || opts.instant) {
+    // kali pertama / mula sim: letak terus, tiada animasi
     arrowRendered = to;
     if (headingDeg != null) arrowHeadingRendered = headingDeg;
-    S.userMarker.setLngLat(to);
-    if (headingDeg != null) S.userMarker.setRotation(headingDeg);
-    if (followMode && S.navigating) followBearing(headingDeg != null ? headingDeg : arrowHeadingRendered, to);
+    arrowHeadingTarget = arrowHeadingRendered;
+    if (S.userMarker) { S.userMarker.setLngLat(to); S.userMarker.setRotation(arrowHeadingRendered); }
+    arrowZoom = zoomForSpeed(S.speed);
+    if (followMode && S.navigating) followBearing(arrowHeadingRendered, to, arrowZoom);
     return;
   }
-  arrowAnim = { from, to, start: performance.now(), dur };
-  if (headingDeg != null) arrowAnim.heading = headingDeg;
-  if (!arrowRaf.id) arrowRaf.id = requestAnimationFrame(arrowFrame);
+  if (!arrowRafOn) { arrowRafOn = true; requestAnimationFrame(arrowFrame); }
 }
 
+// Zoom sasaran ikut kelajuan (Waze: laju -> nampak lebih jauh)
+function zoomForSpeed(spd) {
+  spd = spd || 0;
+  if (spd > 90) return 15.2;
+  if (spd > 70) return 15.6;
+  if (spd > 45) return 16.1;
+  if (spd > 25) return 16.5;
+  return 17;
+}
+
+// Lerp mengikut masa supaya sama pada 30fps/60fps/120fps (kadar per saat)
+function damp(current, target, rate, dt) {
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
+let arrowLastT = 0;
 function arrowFrame(now) {
-  arrowRaf.id = null;
-  if (!arrowAnim || !S.userMarker) return;
-  const a = arrowAnim;
-  let t = (now - a.start) / a.dur;
-  if (t >= 1) t = 1;
-  // ease-out: mula pantas, perlahan ke hujung (rasa semula jadi)
-  const e = 1 - Math.pow(1 - t, 3);
-  const lng = a.from[0] + (a.to[0] - a.from[0]) * e;
-  const lat = a.from[1] + (a.to[1] - a.from[1]) * e;
-  arrowRendered = [lng, lat];
+  if (!arrowTarget || !S.userMarker) { arrowRafOn = false; return; }
+  // kalau tiada tick baharu > 1.6s (GPS hilang / sim berhenti), hentikan gelung
+  if (!S.navigating && !simTimer) { arrowRafOn = false; return; }
+  const dt = arrowLastT ? Math.min(0.1, (now - arrowLastT) / 1000) : 0.016;
+  arrowLastT = now;
+  // Marker: ikut sasaran (lerp). Kamera nanti ikut marker.
+  const k = 1 - Math.exp(-6 * dt);      // ~98% sampai dalam 0.65s
+  arrowRendered = [ arrowRendered[0] + (arrowTarget[0] - arrowRendered[0]) * k,
+                    arrowRendered[1] + (arrowTarget[1] - arrowRendered[1]) * k ];
   S.userMarker.setLngLat(arrowRendered);
-  // putaran melalui laluan terpendek (elak pusing 350 darjah bila betul-betul 10)
-  if (a.heading != null) {
-    const dh = ((a.heading - arrowHeadingRendered + 540) % 360) - 180;
-    arrowHeadingRendered = (arrowHeadingRendered + dh * e + 360) % 360;
+  if (arrowHeadingTarget != null) {
+    const dh = ((arrowHeadingTarget - arrowHeadingRendered + 540) % 360) - 180;
+    arrowHeadingRendered = (arrowHeadingRendered + dh * k + 360) % 360;
     S.userMarker.setRotation(arrowHeadingRendered);
   }
-  // kamera ikut posisi yang dihaluskan
-  if (followMode && S.navigating) followBearing(arrowHeadingRendered, arrowRendered);
-  if (t < 1) arrowRaf.id = requestAnimationFrame(arrowFrame);
-  else arrowAnim = null;
+  // zoom dihaluskan (bukan lompatan)
+  const zt = zoomForSpeed(S.speed);
+  arrowZoom = damp(arrowZoom, zt, 1.5, dt);
+  if (followMode && S.navigating) followBearing(arrowHeadingRendered, arrowRendered, arrowZoom);
+  requestAnimationFrame(arrowFrame);
 }
 
-function followBearing(bearing, centerPos) {
+function followBearing(bearing, centerPos, zoom) {
   if (!followMode) return;
   const h = window.innerHeight;
   const topPad = Math.round(h * 0.52);      // seimbang: nampak jalan depan, arrow tak terlalu bawah
   const bottomPad = Math.round(h * 0.08);   // ruang bawah untuk bar navigasi
-  const cam = { center: centerPos || S.userPos, zoom: 17, pitch: 45, bearing,
+  const cam = { center: centerPos || S.userPos, zoom: zoom || 17, pitch: 45, bearing,
     padding: { top: topPad, bottom: bottomPad, left: 60, right: 80 } };
   // Waze-style: posisi & sudut kamera JUMP serta-merta (tak bergegar bila
   // GPS update 1Hz). Animasi 800ms bertindih setiap panggilan = anak panah terapung.
@@ -1987,7 +1992,8 @@ function setupButtons() {
   $('stopnav').addEventListener('click', stopNavigation);
   $('recenter').addEventListener('click', () => {
     followMode = true;
-    if (S.userPos) S.map.easeTo({ center:S.userPos, zoom:17, pitch:45,
+    arrowRendered = null; // biar gelung letak semula dengan lancar
+    if (S.userPos) S.map.easeTo({ center:S.userPos, zoom: zoomForSpeed(S.speed), pitch:45,
       padding: { top: Math.round(window.innerHeight * 0.52), bottom: Math.round(window.innerHeight * 0.08), left: 60, right: 80 } });
   });
 
