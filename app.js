@@ -354,12 +354,10 @@ function onPosition(pos) {
   } else {
     S.speed = c.speed * 3.6; // m/s -> km/j
   }
-  S.userMarker.setLngLat(S.userPos);
-  // Arah anak panah: guna heading GPS hanya bila laju (heading boleh dipercayai
-  // bila bergerak; masa berhenti/perlahan, heading tak stabil → kekal bearing laluan).
-  if (c.heading != null && !isNaN(c.heading) && S.speed > 15) {
-    S.userMarker.setRotation(c.heading);
-  }
+  // Arah: heading GPS hanya bila laju (bila berhenti heading tak stabil, kekal arah lama).
+  // smoothMoveTo menganimasikan 60fps + snap ke laluan: anak panah lancar, melekat jalan.
+  const headOk = c.heading != null && !isNaN(c.heading) && S.speed > 15;
+  smoothMoveTo(S.userPos, headOk ? c.heading : null, { instant: !S.firstFix });
   if (!S.firstFix) {
     S.firstFix = true;
     S.map.easeTo({ center: S.userPos, zoom: 15 });
@@ -1517,6 +1515,7 @@ function startNavigation() {
   S._navStart = null; // reset ETA baseline untuk trip baru
   S._maxShapeIdx = null; // reset progres monotonik untuk trip baru
   S._offRouteSince = null; // reset pemasa reroute untuk trip baru
+  S._offRouteLogged = false;
   S._arrived = false; // reset ArrivalListener untuk trip baru
   keepScreenOn(true); // skrin kekal hidup semasa memandu
   startBackgroundAudio(); // audio latar: arahan bunyi walaupun skrin padam
@@ -1592,10 +1591,13 @@ function updateNavigation() {
   // Telemetry semalam: GPS telefon lazim ~80-99m dari garisan even bila pandu betul
   // (akurasi GPS bandar). Jadi guna MIN jarak ke window titik laluan, bukan 1 titik.
   const offRouteDist = minDistToShapeWindow(S.userPos, shape, curIdx, 12);
-  if (offRouteDist > 120) {
-    if (!S._offRouteSince) {
-      S._offRouteSince = Date.now();
-      telLog('off_route', 'tersasar ' + Math.round(offRouteDist) + 'm');
+  // Ambang 180m: GPS telefon di bandar lazim 80-150m dari garisan walaupun pandu betul.
+  // Log hanya bila TERSARAS SEBENAR (8s berturut), bukan pada detik pertama.
+  if (offRouteDist > 180) {
+    if (!S._offRouteSince) S._offRouteSince = Date.now();
+    if (Date.now() - S._offRouteSince > 8000 && !S._offRouteLogged) {
+      S._offRouteLogged = true;
+      telLog('off_route', 'tersasar ' + Math.round(offRouteDist) + 'm selama 8s');
     }
     const offRouteFor = Date.now() - S._offRouteSince;
     // cooldown 30s (dulu 15s) — elak 4x reroute dalam 1 minit macam telemetry semalam
@@ -1612,6 +1614,7 @@ function updateNavigation() {
   } else {
     // kembali ke laluan — reset pemasa
     S._offRouteSince = null;
+    S._offRouteLogged = false;
   }
   } // (reroute dilangkau semasa simulator)
 
@@ -1818,12 +1821,73 @@ let followMode = true;
 let lastMapInteraction = 0;
 // Waze/Maps-style: anak panah duduk ~68-70% ke bawah skrin.
 // Dalam MapLibre, padding.atas BESAR = center peta (anak panah) ditolak ke BAWAH.
-function followBearing(bearing) {
+// ---- Anak panah lancar (gaya Waze/Maps) ----
+// GPS datang kira-kira 1x setiap saat. Kalau setLngLat terus, anak panah melompat 1x/saat (kasar).
+// Simpan SASARAN; satu gelung requestAnimationFrame (60fps) menggerakkan marker + kamera
+// ke arah sasaran dengan meredaman; putaran ikut laluan sudut terpendek.
+let arrowAnim = null;           // { from, to, start, dur, heading }
+let arrowRendered = null;       // posisi yang dipapar sekarang (yang dihaluskan)
+let arrowHeadingRendered = 0;   // putaran yang dipapar sekarang
+const arrowRaf = { id: null };
+
+// Sediakan sasaran baharu; fungsi ini TIDAK melukis - gelung rAF yang melukis.
+function smoothMoveTo(pos, headingDeg, opts) {
+  if (!S.userMarker) return;
+  opts = opts || {};
+  const from = arrowRendered || pos;
+  let to = pos;
+  // Snap ke laluan semasa navigasi: anak panah melekat pada jalan (dalam 60m sahaja)
+  if (S.navigating && S.route && S.route.shape && S.route.shape.length) {
+    const idx = nearestShapeIndex(S.route.shape, pos);
+    const snap = S.route.shape[idx];
+    if (snap && segDist(pos, snap) < 60) to = snap;
+  }
+  const dist = segDist(from, to);
+  // Tempoh ikut jarak supaya gerakan konsisten (500-1400ms untuk lompatan 1Hz)
+  const dur = opts.instant ? 0 : Math.min(1400, Math.max(500, dist * 25));
+  if (dur === 0) {
+    arrowRendered = to;
+    if (headingDeg != null) arrowHeadingRendered = headingDeg;
+    S.userMarker.setLngLat(to);
+    if (headingDeg != null) S.userMarker.setRotation(headingDeg);
+    if (followMode && S.navigating) followBearing(headingDeg != null ? headingDeg : arrowHeadingRendered, to);
+    return;
+  }
+  arrowAnim = { from, to, start: performance.now(), dur };
+  if (headingDeg != null) arrowAnim.heading = headingDeg;
+  if (!arrowRaf.id) arrowRaf.id = requestAnimationFrame(arrowFrame);
+}
+
+function arrowFrame(now) {
+  arrowRaf.id = null;
+  if (!arrowAnim || !S.userMarker) return;
+  const a = arrowAnim;
+  let t = (now - a.start) / a.dur;
+  if (t >= 1) t = 1;
+  // ease-out: mula pantas, perlahan ke hujung (rasa semula jadi)
+  const e = 1 - Math.pow(1 - t, 3);
+  const lng = a.from[0] + (a.to[0] - a.from[0]) * e;
+  const lat = a.from[1] + (a.to[1] - a.from[1]) * e;
+  arrowRendered = [lng, lat];
+  S.userMarker.setLngLat(arrowRendered);
+  // putaran melalui laluan terpendek (elak pusing 350 darjah bila betul-betul 10)
+  if (a.heading != null) {
+    const dh = ((a.heading - arrowHeadingRendered + 540) % 360) - 180;
+    arrowHeadingRendered = (arrowHeadingRendered + dh * e + 360) % 360;
+    S.userMarker.setRotation(arrowHeadingRendered);
+  }
+  // kamera ikut posisi yang dihaluskan
+  if (followMode && S.navigating) followBearing(arrowHeadingRendered, arrowRendered);
+  if (t < 1) arrowRaf.id = requestAnimationFrame(arrowFrame);
+  else arrowAnim = null;
+}
+
+function followBearing(bearing, centerPos) {
   if (!followMode) return;
   const h = window.innerHeight;
   const topPad = Math.round(h * 0.52);      // seimbang: nampak jalan depan, arrow tak terlalu bawah
   const bottomPad = Math.round(h * 0.08);   // ruang bawah untuk bar navigasi
-  const cam = { center: S.userPos, zoom: 17, pitch: 45, bearing,
+  const cam = { center: centerPos || S.userPos, zoom: 17, pitch: 45, bearing,
     padding: { top: topPad, bottom: bottomPad, left: 60, right: 80 } };
   // Waze-style: posisi & sudut kamera JUMP serta-merta (tak bergegar bila
   // GPS update 1Hz). Animasi 800ms bertindih setiap panggilan = anak panah terapung.
@@ -2061,7 +2125,8 @@ function simStart() {
   telLog('sim_start', 'simulasi bermula');
   // Mula sim: letak posisi di titik mula laluan & tunjuk paparan navigasi
   S.userPos = S.route.shape[0];
-  S.userMarker.setLngLat(S.userPos);
+  arrowRendered = null; // mula bersih
+  smoothMoveTo(S.userPos, null, { instant: true });
   if (!S.navigating) startNavigation();
   // Kadar tick: keseluruhan laluan dimainkan dalam 20-90 saat (ikut panjang laluan)
   const totalSecs = S.route.duration || 60;
@@ -2088,13 +2153,10 @@ function simStart() {
     S.speed = simSpeedKmh(S.simIdx, stepMeters);
     // Salurkan melalui onPosition-like path (guna updateNavigation terus)
     S.userPos = [lng, lat];
-    S.userMarker.setLngLat(S.userPos);
-    S.userMarker.setRotation(bearingTo(prev, [lng, lat]));
+    smoothMoveTo(S.userPos, bearingTo(prev, [lng, lat]));
     updateNavigation();
     updateSpeedDisplay();
-    // kamera ikut (followMode)
-    followBearing(bearingTo(prev, [lng, lat]));
-  }, 400);
+  }, tickMs);
   toast('🧪 Simulasi dimulakan (kenderaan maya)', 4000);
 }
 
