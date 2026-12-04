@@ -1859,7 +1859,7 @@ function smoothMoveTo(pos, headingDeg, opts) {
   // Interpolasi MULA sekarang, SAMPAI sejurus sebelum tik seterusnya dijangka.
   // Asal = posisi dipapar sekarang (bukan tik lepas) -> tiada lompatan bila tik tiba.
   arrowPrev = { pos: arrowRendered, t: now };
-  arrowCur = { pos: to, t: now + Math.max(300, arrowAvgTick * 0.85) };  // masa SAMPAI (bukan masa tik datang)
+  arrowCur = { pos: to, t: now + Math.max(300, arrowAvgTick * 0.96) };  // masa SAMPAI (bukan masa tik datang)
   arrowHeadingFrom = arrowHeadingRendered;
   if (headingDeg != null) arrowHeadingTo = headingDeg; else arrowHeadingTo = null;
   if (!arrowRafOn) { arrowRafOn = true; requestAnimationFrame(arrowFrame); }
