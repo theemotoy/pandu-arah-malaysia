@@ -327,7 +327,7 @@ function addBuilding3DLayer() {
       'fill-extrusion-color': S.darkMode ? '#55606d' : '#d8d4cc',
       'fill-extrusion-height': heightExpr,
       'fill-extrusion-base': ['get', 'render_min_height'],
-      'fill-extrusion-opacity': S.darkMode ? 0.9 : 1.0,
+      'fill-extrusion-opacity': S.darkMode ? 0.7 : 1.0,
     },
   });
 }
@@ -2015,7 +2015,7 @@ function followBearing(bearing, centerPos, zoom) {
   const h = window.innerHeight;
   const topPad = Math.round(h * 0.52);      // seimbang: nampak jalan depan, arrow tak terlalu bawah
   const bottomPad = Math.round(h * 0.08);   // ruang bawah untuk bar navigasi
-  const cam = { center: centerPos || S.userPos, zoom: zoom || 17, pitch: 45, bearing,
+  const cam = { center: centerPos || S.userPos, zoom: zoom || 17, pitch: 30, bearing,
     padding: { top: topPad, bottom: bottomPad, left: 60, right: 80 } };
   // Waze-style: posisi & sudut kamera JUMP serta-merta (tak bergegar bila
   // GPS update 1Hz). Animasi 800ms bertindih setiap panggilan = anak panah terapung.
