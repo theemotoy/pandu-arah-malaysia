@@ -1796,8 +1796,11 @@ function updateNavigation() {
   // Bearing = arah jalan SEMASA (titik shape sekarang → titik seterusnya),
   // bukan arah ke simpang. Ini elak peta "berpusing" menghala simpang
   // dan kekal ikut arah jalan seperti Waze/Maps.
+  // PENTING: simpan dalam S.roadBearing sahaja — kamera damped (arrowFrame)
+  // akan guna ini. TIDAK panggil followBearing di sini: dua sistem kawal kamera
+  // (ini + arrowFrame) dengan parameter berbeza = kamera lompat = FLICKER.
   const nextShapePt = shape[Math.min(curIdx + 3, shape.length - 1)];
-  followBearing(bearingTo(shape[curIdx], nextShapePt));
+  S.roadBearing = bearingTo(shape[curIdx], nextShapePt);
 }
 
 // ETA stabil: guna tempoh laluan (Valhalla) sebagai asas, bukan kelajuan semasa.
@@ -2034,7 +2037,10 @@ function arrowFrame(now) {
       const kc = 1 - Math.exp(-9 * dtc);   // kamera mengejar pantas (9/s)
       camState.lng += (arrowRendered[0] - camState.lng) * kc;
       camState.lat += (arrowRendered[1] - camState.lat) * kc;
-      const db = ((arrowHeadingRendered - camState.bearing + 540) % 360) - 180;
+      // Guna ROAD bearing (S.roadBearing) — arah jalan, bukan heading kereta.
+      // Ini sama dengan apa followBearing lama guna, tapi sekarang SATU sistem sahaja.
+      const targetBearing = (S.roadBearing != null) ? S.roadBearing : arrowHeadingRendered;
+      const db = ((targetBearing - camState.bearing + 540) % 360) - 180;
       camState.bearing = (camState.bearing + db * kc + 360) % 360;
       camState.zoom = damp(camState.zoom, arrowZoom, 1.5, dtc);
       // epsilon: hanya push ke map bila berubah > 0.4m atau > 0.4 darjah atau zoom > 0.02
