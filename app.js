@@ -1485,6 +1485,60 @@ function autoDayNight() {
 }
 setInterval(autoDayNight, 60000);
 
+// ---- Prefetch tile DEPAN kamera (fix flicker) ----
+// Punca flicker: tile server openfreemap lambat (270-870ms). Bila kamera bergerak,
+// tile baru (belum pernah load) pop-in lepas 270-870ms = berkelip. Service worker
+// dah cache tile, tapi tile BARU tak ada dalam cache. Penyelesaian: prefetch tile
+// untuk kawasan DEPAN kamera (500-1200m), supaya tile dah load (masuk cache) SEBELUM
+// arrow sampai. Bila arrow sampai, tile dah dalam cache (<50ms) = tak pop-in.
+function lngLatToTile(lng, lat, z) {
+  const n = Math.pow(2, z);
+  const x = Math.floor((lng + 180) / 360 * n);
+  const latRad = lat * Math.PI / 180;
+  const y = Math.floor((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n);
+  return [x, y];
+}
+let prefetchTimer = null;
+function prefetchTilesAhead() {
+  if (!S.navigating || !S.map || !S.route) return;
+  const cam = S.map.getCenter();
+  const zoom = Math.round(S.map.getZoom());
+  const bearing = S.map.getBearing();
+  const br = bearing * Math.PI / 180;
+  const cosLat = Math.cos(cam.lat * Math.PI / 180);
+  // Jarak depan untuk prefetch (m): lebih jauh = lebih banyak masa untuk load
+  const dists = [400, 700, 1000, 1300];
+  const toLoad = new Set();
+  for (const d of dists) {
+    const lat = cam.lat + (d * Math.cos(br)) / 110540;
+    const lng = cam.lng + (d * Math.sin(br)) / (111320 * cosLat);
+    // grid 3x3 sekeliling titik (cover lebar viewport)
+    const [cx, cy] = lngLatToTile(lng, lat, zoom);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        toLoad.add(`${zoom}/${cx + dx}/${cy + dy}`);
+      }
+    }
+  }
+  // fetch (service worker akan cache). Elak spam: max 12 tile/panggilan.
+  let count = 0;
+  for (const t of toLoad) {
+    if (count >= 12) break;
+    const [z, x, y] = t.split('/').map(Number);
+    if (x < 0 || y < 0) continue;
+    fetch(`https://tiles.openfreemap.org/planet/${z}/${x}/${y}.pbf`).catch(() => {});
+    count++;
+  }
+}
+function prefetchStart() {
+  if (prefetchTimer) return;
+  prefetchTimer = setInterval(prefetchTilesAhead, 1500);
+  prefetchTilesAhead();
+}
+function prefetchStop() {
+  if (prefetchTimer) { clearInterval(prefetchTimer); prefetchTimer = null; }
+}
+
 // 3) Amaran had laju: kotak jadi merah bila kelajuan melebihi had
 function updateSpeedWarning() {
   const box = $('limitbox');
@@ -1529,6 +1583,7 @@ function stopTripRecording() {
 }
 
 function startNavigation() {
+  prefetchStart();
   if (!S.route || !S.steps.length) return;
   S.navigating = true;
   $('routepanel').classList.add('hidden');
@@ -1559,6 +1614,7 @@ function startNavigation() {
   updateNavigation();
 }
 function stopNavigation() {
+  prefetchStop();
   S.navigating = false;
   keepScreenOn(false); // lepas skrin pulih normal
   stopBackgroundAudio(); // henti audio latar
