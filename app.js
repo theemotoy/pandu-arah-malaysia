@@ -160,7 +160,7 @@ function initMap() {
     style: style,
     center: [101.6942, 3.1390], // Kuala Lumpur
     zoom: 12,
-    fadeDuration: 0, // tiada fade tile -> tiada berkelip semasa kamera bergerak
+    fadeDuration: 250, // fade halus: kamera pursuit bergerak setiap frame, fade 0 = tile pop-in (flicker)
     maxPitch: 60,
   });
   S.map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'bottom-left');
@@ -1247,6 +1247,7 @@ async function fetchRoute(from, to) {
     S.stepIdx = 0;
     // Route baru (termasuk reroute) — reset progres monotonik
     S._maxShapeIdx = null;
+    S._lastBoundF = null;
     drawRoute(S.route);
     // Semasa navigasi (reroute), JANGAN buka panel laluan / zoom keluar —
     // gerak kerja Waze/Maps: reroute senyap di latar, paparan kekal pada anak panah.
@@ -1306,6 +1307,47 @@ function lineGeoJSON(shape, fromIdx) {
 }
 
 // Kemaskini warna laluan masa navigasi: bahagian dah dilalui → kelabu
+// Indeks PECAHAN di sepanjang laluan: pos diproyeksikan ke segmen terhampir.
+// Dipakai untuk sempadan kelabu/ungu yang BERLUNCUR licin (bukan lompat per-titik).
+function fracIdxAlong(shape, pos) {
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < shape.length - 1; i++) {
+    const ax = shape[i][0], ay = shape[i][1], bx = shape[i+1][0], by = shape[i+1][1];
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx*dx + dy*dy || 1e-12;
+    let t = ((pos[0]-ax)*dx + (pos[1]-ay)*dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const px = ax + dx*t, py = ay + dy*t;
+    const d = (pos[0]-px)*(pos[0]-px) + (pos[1]-py)*(pos[1]-py);
+    if (d < bd) { bd = d; best = i; }
+  }
+  const ax = shape[best][0], ay = shape[best][1], bx = shape[best+1][0], by = shape[best+1][1];
+  const dx = bx-ax, dy = by-ay, len2 = dx*dx+dy*dy || 1e-12;
+  let t = ((pos[0]-ax)*dx + (pos[1]-ay)*dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return best + t;
+}
+
+// Sempadan kelabu/ungu dengan POSISI PECAHAN: kedua-dua garisan bertemu tepat
+// pada titik sama (tiada jurang), dan sempadan meluncur licin ikut anak panah.
+function updateTravelledRouteF(f) {
+  const shape = S.route ? S.route.shape : [];
+  if (shape.length < 2) return;
+  const i = Math.max(0, Math.min(shape.length - 2, Math.floor(f)));
+  const t = f - i;
+  const bx = shape[i][0] + (shape[i+1][0]-shape[i][0]) * t;
+  const by = shape[i][1] + (shape[i+1][1]-shape[i][1]) * t;
+  const bpt = [bx, by];
+  const travPts = shape.slice(0, i+1); travPts.push(bpt);
+  const remPts = [bpt].concat(shape.slice(i+1));
+  const mk = pts => ({ type:'FeatureCollection', features: pts.length >= 2 ?
+    [{ type:'Feature', geometry:{ type:'LineString', coordinates: pts }, properties:{} }] : [] });
+  const remainSrc = S.map.getSource('route');
+  const travSrc = S.map.getSource('route-travelled');
+  if (remainSrc) remainSrc.setData(mk(remPts));
+  if (travSrc) travSrc.setData(mk(travPts));
+}
+
 function updateTravelledRoute(curIdx) {
   const shape = S.route ? S.route.shape : [];
   if (shape.length < 2) return;
@@ -1505,6 +1547,7 @@ function startNavigation() {
   S._lastSpoken = false;
   S._navStart = null; // reset ETA baseline untuk trip baru
   S._maxShapeIdx = null; // reset progres monotonik untuk trip baru
+  S._lastBoundF = null;
   S._offRouteSince = null; // reset pemasa reroute untuk trip baru
   S._offRouteLogged = false;
   S._arrived = false; // reset ArrivalListener untuk trip baru
@@ -1570,10 +1613,10 @@ function updateNavigation() {
     S._maxShapeIdx = curIdx;
   }
   // Clamp: progres tak boleh melebihi hujung laluan (elak undefined selepas reroute)
-  curIdx = Math.min(S._maxShapeIdx, shape.length - 1);
+  curIdx = Math.floor(Math.min(S._maxShapeIdx, shape.length - 1)); // floor: _maxShapeIdx kini boleh pecahan (sempadan licin)
 
   // Warnakan laluan yang dah dilalui (kelabu), baki kekal ungu
-  updateTravelledRoute(curIdx);
+  // (sempadan kelabu/ungu kini dikemas kini dalam arrowFrame - 60fps, licin)
 
   // Reroute: map matching ringan + dua syarat.
   // Semasa SIMULATOR aktif, reroute DIMATIKAN — sim ikut laluan sebenar,
@@ -1918,6 +1961,18 @@ function arrowFrame(now) {
   arrowZoom = damp(arrowZoom, zt, 1.5, (now - (arrowFrame._t || now)) / 1000 || 0.016);
   arrowFrame._t = now;
   if (followMode && S.navigating) followBearing(arrowHeadingRendered, arrowRendered, arrowZoom);
+  // Sempadan kelabu/ungu: ikut posisi DIALUSKAN (arrowRendered) pada 60fps (throttle 150ms)
+  // -> garisan ungu meluncur licin, bukan lompat per-titik setiap tick GPS.
+  if (S.navigating && S.route && S.route.shape.length > 2 && now - (arrowFrame._tb || 0) > 150) {
+    arrowFrame._tb = now;
+    const f = fracIdxAlong(S.route.shape, arrowRendered);
+    if (S._maxShapeIdx == null || f > S._maxShapeIdx) S._maxShapeIdx = f;
+    const ff = Math.min(S._maxShapeIdx, S.route.shape.length - 1);
+    if (S._lastBoundF == null || Math.abs(ff - S._lastBoundF) > 0.02) {
+      S._lastBoundF = ff;
+      updateTravelledRouteF(ff);
+    }
+  }
   requestAnimationFrame(arrowFrame);
 }
 
