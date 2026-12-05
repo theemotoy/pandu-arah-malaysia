@@ -1985,17 +1985,19 @@ function arrowFrame(now) {
       const dLng = Math.abs(camState.lng - (camState._pl ?? camState.lng));
       const dLat = Math.abs(camState.lat - (camState._pt ?? camState.lat));
       const movedM = Math.hypot(dLng * 111320 * Math.cos(camState.lat * Math.PI / 180), dLat * 110540);
-      if (movedM > 1.0 || Math.abs(db) > 1.0 || Math.abs(camState.zoom - (camState._pz ?? camState.zoom)) > 0.03) {
+      camState._acc = (camState._acc || 0) + movedM;  // accumulate pergerakan
+      if (camState._acc > 1.0 || Math.abs(db) > 1.0 || Math.abs(camState.zoom - (camState._pz ?? camState.zoom)) > 0.03) {
         followBearing(camState.bearing, [camState.lng, camState.lat], camState.zoom);
+        camState._acc = 0;
       }
       camState._pl = camState.lng; camState._pt = camState.lat; camState._pz = camState.zoom;
     }
   } else if (!followMode) {
     camState = null;  // reset bila follow dimatikan
   }
-  // Sempadan kelabu/ungu: ikut posisi DIALUSKAN (arrowRendered) pada 60fps (throttle 150ms)
+  // Sempadan kelabu/ungu: throttle 500ms. 150ms = setData 6.7/s = re-render penuh = flicker dasar peta.
   // -> garisan ungu meluncur licin, bukan lompat per-titik setiap tick GPS.
-  if (S.navigating && S.route && S.route.shape.length > 2 && now - (arrowFrame._tb || 0) > 150) {
+  if (S.navigating && S.route && S.route.shape.length > 2 && now - (arrowFrame._tb || 0) > 500) {
     arrowFrame._tb = now;
     const f = fracIdxAlong(S.route.shape, arrowRendered);
     if (S._maxShapeIdx == null || f > S._maxShapeIdx) S._maxShapeIdx = f;
