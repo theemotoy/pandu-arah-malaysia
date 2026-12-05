@@ -1543,6 +1543,7 @@ function startNavigation() {
   // Kamera: zoom ikut kelajuan (bukan 17 tetap), lalu pastikan gelung pursuit (60fps) hidup
   S.map.jumpTo({ zoom: zoomForSpeed(S.speed), pitch: 45, padding: { top: Math.round(window.innerHeight * 0.52), bottom: Math.round(window.innerHeight * 0.08), left: 60, right: 80 } });
   arrowZoom = zoomForSpeed(S.speed);
+  camState = null;  // reset kamera damped untuk trip baharu
   if (arrowCur && !arrowRafOn) { arrowRafOn = true; requestAnimationFrame(arrowFrame); }
   S._lastStep = -1;
   S._lastSpoken = false;
@@ -1868,6 +1869,7 @@ let arrowRendered = null;   // posisi dipapar sekarang
 let arrowHeadingRendered = 0;
 let arrowHeadingFrom = null, arrowHeadingTo = null;
 let arrowZoom = 17;
+let camState = null;        // { lng, lat, bearing, zoom } - keadaan kamera DIALUSKAN
 let arrowRafOn = false;
 let arrowAvgTick = 1000;    // purata interval tik (ms), dikira sendiri
 let arrowLastTickAt = 0;    // masa tik GPS terakhir datang
@@ -1961,11 +1963,35 @@ function arrowFrame(now) {
   const zt = zoomForSpeed(S.speed);
   arrowZoom = damp(arrowZoom, zt, 1.5, (now - (arrowFrame._t || now)) / 1000 || 0.016);
   arrowFrame._t = now;
-  // Kamera: throttle 80ms (12.5Hz). 60fps jumpTo buat tile sentiasa re-evaluate + fade = berkelip.
-  // 12.5Hz masih lancar (setiap step <2m pada kelajuan biasa) dan tile sempat stabil.
-  if (followMode && S.navigating && now - (arrowFrame._cb || 0) > 80) {
-    arrowFrame._cb = now;
-    followBearing(arrowHeadingRendered, arrowRendered, arrowZoom);
+  // ---- Kamera DIALUSKAN (damped) ----
+  // Punca berkelip: jumpTo 60fps dengan bearing/center berubah setiap frame -> peta
+  // berputar/re-proyeksi setiap frame -> SEMUA tile berkelip. Penyelesaian: kamera
+  // mengejar sasaran dengan damping (licin), dan jumpTo HANYA bila berubah cukup besar
+  // (epsilon). Ini elak re-proyeksi sia-sia dan buat tile sempat stabil.
+  if (followMode && S.navigating) {
+    const dtc = (now - (arrowFrame._t0 || now)) / 1000 || 0.016;
+    arrowFrame._t0 = now;
+    if (!camState) {
+      camState = { lng: arrowRendered[0], lat: arrowRendered[1], bearing: arrowHeadingRendered, zoom: arrowZoom };
+      followBearing(camState.bearing, [camState.lng, camState.lat], camState.zoom);
+    } else {
+      const kc = 1 - Math.exp(-9 * dtc);   // kamera mengejar pantas (9/s)
+      camState.lng += (arrowRendered[0] - camState.lng) * kc;
+      camState.lat += (arrowRendered[1] - camState.lat) * kc;
+      const db = ((arrowHeadingRendered - camState.bearing + 540) % 360) - 180;
+      camState.bearing = (camState.bearing + db * kc + 360) % 360;
+      camState.zoom = damp(camState.zoom, arrowZoom, 1.5, dtc);
+      // epsilon: hanya push ke map bila berubah > 0.4m atau > 0.4 darjah atau zoom > 0.02
+      const dLng = Math.abs(camState.lng - (camState._pl ?? camState.lng));
+      const dLat = Math.abs(camState.lat - (camState._pt ?? camState.lat));
+      const movedM = Math.hypot(dLng * 111320 * Math.cos(camState.lat * Math.PI / 180), dLat * 110540);
+      if (movedM > 0.4 || Math.abs(db) > 0.4 || Math.abs(camState.zoom - (camState._pz ?? camState.zoom)) > 0.02) {
+        followBearing(camState.bearing, [camState.lng, camState.lat], camState.zoom);
+      }
+      camState._pl = camState.lng; camState._pt = camState.lat; camState._pz = camState.zoom;
+    }
+  } else if (!followMode) {
+    camState = null;  // reset bila follow dimatikan
   }
   // Sempadan kelabu/ungu: ikut posisi DIALUSKAN (arrowRendered) pada 60fps (throttle 150ms)
   // -> garisan ungu meluncur licin, bukan lompat per-titik setiap tick GPS.
