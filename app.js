@@ -160,7 +160,8 @@ function initMap() {
     style: style,
     center: [101.6942, 3.1390], // Kuala Lumpur
     zoom: 12,
-    fadeDuration: 250, // fade halus: kamera pursuit bergerak setiap frame, fade 0 = tile pop-in (flicker)
+    fadeDuration: 250, // fade halus tile
+    maxTileCount: 512, // cache lebih banyak tile (default 256) -> kurang re-fetch semasa kamera bergerak
     maxPitch: 60,
   });
   S.map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'bottom-left');
@@ -1960,7 +1961,12 @@ function arrowFrame(now) {
   const zt = zoomForSpeed(S.speed);
   arrowZoom = damp(arrowZoom, zt, 1.5, (now - (arrowFrame._t || now)) / 1000 || 0.016);
   arrowFrame._t = now;
-  if (followMode && S.navigating) followBearing(arrowHeadingRendered, arrowRendered, arrowZoom);
+  // Kamera: throttle 80ms (12.5Hz). 60fps jumpTo buat tile sentiasa re-evaluate + fade = berkelip.
+  // 12.5Hz masih lancar (setiap step <2m pada kelajuan biasa) dan tile sempat stabil.
+  if (followMode && S.navigating && now - (arrowFrame._cb || 0) > 80) {
+    arrowFrame._cb = now;
+    followBearing(arrowHeadingRendered, arrowRendered, arrowZoom);
+  }
   // Sempadan kelabu/ungu: ikut posisi DIALUSKAN (arrowRendered) pada 60fps (throttle 150ms)
   // -> garisan ungu meluncur licin, bukan lompat per-titik setiap tick GPS.
   if (S.navigating && S.route && S.route.shape.length > 2 && now - (arrowFrame._tb || 0) > 150) {
