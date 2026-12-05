@@ -1985,7 +1985,7 @@ function arrowFrame(now) {
       const dLng = Math.abs(camState.lng - (camState._pl ?? camState.lng));
       const dLat = Math.abs(camState.lat - (camState._pt ?? camState.lat));
       const movedM = Math.hypot(dLng * 111320 * Math.cos(camState.lat * Math.PI / 180), dLat * 110540);
-      if (movedM > 0.4 || Math.abs(db) > 0.4 || Math.abs(camState.zoom - (camState._pz ?? camState.zoom)) > 0.02) {
+      if (movedM > 1.0 || Math.abs(db) > 1.0 || Math.abs(camState.zoom - (camState._pz ?? camState.zoom)) > 0.03) {
         followBearing(camState.bearing, [camState.lng, camState.lat], camState.zoom);
       }
       camState._pl = camState.lng; camState._pt = camState.lat; camState._pz = camState.zoom;
