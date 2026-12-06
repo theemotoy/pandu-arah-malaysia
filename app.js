@@ -1928,7 +1928,7 @@ function updateNavigation() {
     }
     // Chaining: maneuver seterusnya rapat (< 300m) -> sebut sekali gus
     if (rung === 0 && nextNext && nextNext.beginIndex > next.beginIndex) {
-      const gap = distanceAlong(shape, next.endIndex, nextNext.beginIndex);
+      const gap = distanceAlong(shape, next.beginIndex, nextNext.beginIndex);
       if (gap > 0 && gap < 300) say += ', kemudian ' + nextNext.text.toLowerCase();
     }
     speak(say);
