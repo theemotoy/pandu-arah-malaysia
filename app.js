@@ -2034,7 +2034,18 @@ function remainingTimeSec(curIdx) {
   if (!shape || shape.length < 2) return 0;
   const end = shape.length - 1;
   if (curIdx == null || curIdx >= end) return 0;
-  let t = 0, covered = curIdx;
+  // Faktor trafik HANYA untuk zon sesak di hadapan (2 km), bukan seluruh
+  // baki laluan. Kalau tidak: tersangkut 2 minit di lampu merah menjadikan
+  // ETA 20 minit naik 7 minit — jauh lebih teruk daripada Maps.
+  const jamF = liveTrafficFactor();
+  const JAM_M = 2000;
+  let t = 0, covered = curIdx, travelled = 0;
+  const addSeg = (d, speed) => {
+    if (d <= 0) return;
+    const f = travelled < JAM_M ? jamF : 1;
+    t += (d / speed) * f;
+    travelled += d;
+  };
   for (let i = 0; i < steps.length; i++) {
     const st = steps[i];
     const from = Math.max(curIdx, st.beginIndex);
@@ -2042,13 +2053,13 @@ function remainingTimeSec(curIdx) {
     if (to <= from) continue;
     const d = distanceAlong(shape, from, to);
     if (d <= 0) continue;
-    t += d / stepSpeedMps(st, shape);
+    addSeg(d, stepSpeedMps(st, shape));
     if (to > covered) covered = to;
   }
   if (covered < end) {
-    t += distanceAlong(shape, Math.max(curIdx, covered), end) / 13.9;
+    addSeg(distanceAlong(shape, Math.max(curIdx, covered), end), 13.9);
   }
-  return t * liveTrafficFactor();
+  return t;
 }
 
 function etaText(remainingM, curIdx) {
