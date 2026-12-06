@@ -1,4 +1,4 @@
-const CACHE = 'hala-tuju-v70';
+const CACHE = 'hala-tuju-v71';
 const SHELL = [
   './index.html',
   './style.css',
@@ -10,8 +10,31 @@ const SHELL = [
   './icon-512.png'
 ];
 
-// Cache berasingan untuk data peta (tiles) — besar & berubah, dibersihkan kerap
-const MAP_CACHE = 'hala-tuju-map-v1';
+// Cache berasingan untuk data peta (tiles) — besar & berubah.
+// v2: tile OpenFreeMap dibina semula (build 20261122) — buang tile skema lama.
+const MAP_CACHE = 'hala-tuju-map-v2';
+// Had simpanan. Tanpa had, tile terkumpul SELAMANYA (tiada eviction) dan
+// boleh cecah ratusan MB dalam storan telefon.
+const MAP_CACHE_MAX = 1500;
+let putCount = 0;
+
+async function trimCache(name, max) {
+  const c = await caches.open(name);
+  const keys = await c.keys();
+  if (keys.length <= max) return;
+  const items = [];
+  for (const k of keys) {
+    const r = await c.match(k);
+    items.push({ k: k, d: r ? (Date.parse(r.headers.get('date')) || 0) : 0 });
+  }
+  items.sort((a, b) => a.d - b.d);          // paling lama dahulu
+  const drop = items.slice(0, items.length - max);
+  await Promise.all(drop.map(i => c.delete(i.k)));
+}
+
+function maybeTrim() {
+  if (++putCount % 100 === 0) trimCache(MAP_CACHE, MAP_CACHE_MAX).catch(() => {});
+}
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -20,7 +43,8 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys =>
     Promise.all(keys.filter(k => k !== CACHE && k !== MAP_CACHE).map(k => caches.delete(k)))
-  ).then(() => self.clients.claim()));
+  ).then(() => trimCache(MAP_CACHE, MAP_CACHE_MAX).catch(() => {}))
+   .then(() => self.clients.claim()));
 });
 
 // Paksa muat semula bila versi baru dipasang (buang cache lama & refresh tab)
@@ -57,18 +81,20 @@ self.addEventListener('fetch', e => {
 });
 
 function cacheFirst(request, cacheName) {
-  return caches.match(request).then(cached => {
+  // Carian di cache SENDIRI sahaja — caches.match() merentas SEMUA cache
+  // boleh pulangkan entri dari cache lain (aset app dicampur dengan tile).
+  return caches.open(cacheName).then(c => c.match(request)).then(cached => {
     if (cached) {
       // Kemaskini cache di latar belakang (stale-while-revalidate)
       fetch(request).then(resp => {
-        if (resp.ok) caches.open(cacheName).then(c => c.put(request, resp.clone()));
+        if (resp.ok) caches.open(cacheName).then(c => c.put(request, resp.clone())).then(maybeTrim);
       }).catch(() => {});
       return cached;
     }
     return fetch(request).then(resp => {
       if (resp.ok) {
         const copy = resp.clone();
-        caches.open(cacheName).then(c => c.put(request, copy));
+        caches.open(cacheName).then(c => c.put(request, copy)).then(maybeTrim);
       }
       return resp;
     });
@@ -80,9 +106,9 @@ function networkFirst(request, cacheName) {
     .then(resp => {
       if (resp.ok) {
         const copy = resp.clone();
-        caches.open(cacheName).then(c => c.put(request, copy));
+        caches.open(cacheName).then(c => c.put(request, copy)).then(maybeTrim);
       }
       return resp;
     })
-    .catch(() => caches.match(request));
+    .catch(() => caches.open(cacheName).then(c => c.match(request)));
 }

@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.css" rel="stylesheet">
 <link href="style.css?v=50" rel="stylesheet">
 </head>
 <body>
@@ -230,21 +230,29 @@
 <div id="copyright">HalaTuju © 2026 Ashraf</div>
 
 <script type="module">
-// MapLibre v6 ialah ESM sahaja (UMD dibuang). Dedahkan sebagai global untuk app.js (skrip klasik).
-try {
-  const ml = await import('https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.mjs');
-  window.maplibregl = ml;
-  document.dispatchEvent(new Event('maplibre:ready'));
-} catch (e) {
-  console.error('MapLibre v6 gagal dimuat, kembali ke v5 UMD', e);
-  const f = document.createElement('script');
-  f.src = 'https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js';
-  f.onload = () => document.dispatchEvent(new Event('maplibre:ready'));
-  document.head.appendChild(f);
+// MapLibre v6 ialah ESM SAHAJA — dist/maplibre-gl.js (UMD) sudah DIBUANG sejak v6.
+// Jadi fallback lama ke v5 UMD (5.6.1) ialah versi major BERBEZA: kalau import
+// utama gagal, app senyap berjalan atas API lain. Sekarang: rantaian CDN, versi sama.
+const ML_VER = '6.21.0';
+const ML_SRC = [
+  `https://unpkg.com/maplibre-gl@${ML_VER}/dist/maplibre-gl.mjs`,
+  `https://cdn.jsdelivr.net/npm/maplibre-gl@${ML_VER}/dist/maplibre-gl.mjs`,
+];
+let mlOK = false;
+for (const src of ML_SRC) {
+  try {
+    window.maplibregl = await import(src);
+    mlOK = true;
+    break;
+  } catch (e) {
+    console.warn('MapLibre gagal dari', src, e);
+  }
 }
+if (mlOK) document.dispatchEvent(new Event('maplibre:ready'));
+else console.error('MapLibre tidak dapat dimuat dari mana-mana CDN');
 </script>
 <script src="places-johor.js?v=44"></script>
 <script src="rnr-johor.js?v=44"></script>
-<script src="app.js?v=75"></script>
+<script src="app.js?v=76"></script>
 </body>
 </html>
