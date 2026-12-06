@@ -77,9 +77,13 @@ const MANEUVER = {
 
 // ---- Util ----
 const $ = id => document.getElementById(id);
-function toast(msg, ms=2600) {
+function toast(msg, ms=2600, onClick) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove('show'), ms);
+  // Ketik toast = jalankan tindakan (cth: tukar ke laluan lebih laju)
+  t.onclick = onClick ? () => { t.classList.remove('show'); onClick(); } : null;
+  t.style.pointerEvents = onClick ? 'auto' : 'none';
+  t.style.cursor = onClick ? 'pointer' : 'default';
 }
 function fmtDist(m) {
   if (m < 1000) return Math.round(m/10)*10 + ' m';
@@ -360,6 +364,7 @@ function onPosition(pos) {
   // Arah: heading GPS hanya bila laju (bila berhenti heading tak stabil, kekal arah lama).
   // smoothMoveTo menganimasikan 60fps + snap ke laluan: anak panah lancar, melekat jalan.
   const headOk = c.heading != null && !isNaN(c.heading) && S.speed > 15;
+  if (headOk) S.heading = c.heading;   // simpan untuk map-matching & reroute
   smoothMoveTo(S.userPos, headOk ? c.heading : null, { instant: !S.firstFix });
   if (!S.firstFix) {
     S.firstFix = true;
@@ -1192,7 +1197,137 @@ function getRouteOptions() {
   };
 }
 
-// ---- Fetch route (Valhalla) — sokong multi-stop (waypoints) ----
+// =====================================================================
+// #1  ROUTING BERLAPIS (FAILOVER)
+// Valhalla awam ialah server demo komuniti: tiada SLA, ada rate limit,
+// boleh mati bila-bila. Satu titik kegagalan = seluruh navigasi mati.
+// Rantaian: Valhalla -> OSRM FOSSGIS -> OSRM project-osrm.
+// =====================================================================
+async function fetchWithTimeout(url, opts, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, Object.assign({}, opts, { signal: ctl.signal })); }
+  finally { clearTimeout(t); }
+}
+
+// Valhalla: arahan paling kaya (exit number, toward, verbal post-instruction)
+async function routeValhalla(locations, costing, costOpts) {
+  const body = {
+    locations: locations,
+    costing: costing,
+    costing_options: { [costing]: costOpts },
+    directions_options: { units: 'kilometers' },
+    alternates: (costing === 'auto' || costing === 'auto_shorter') ? 2 : 0,
+  };
+  const resp = await fetchWithTimeout('https://valhalla1.openstreetmap.de/route', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }, 9000);
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const d = await resp.json();
+  if (!d.trip) throw new Error('NO_ROUTE');
+  const routes = [d.trip];
+  if (d.alternates) d.alternates.forEach(a => routes.push(a.trip));
+  return routes.map(parseTrip);
+}
+
+// OSRM: fallback. Tiada exit number, tapi geometri + masa per-step tepat.
+const OSRM_MOD = {
+  'uturn': 12, 'sharp right': 11, 'right': 10, 'slight right': 9,
+  'straight': 7, 'slight left': 16, 'left': 15, 'sharp left': 14,
+};
+function parseOsrmTrip(r) {
+  const shape = r.geometry.coordinates.map(c => [c[0], c[1]]);
+  const steps = [];
+  let cursor = 0;
+  r.legs.forEach(leg => {
+    (leg.steps || []).forEach(st => {
+      const m = st.maneuver || {};
+      let type;
+      if (m.type === 'arrive') type = 4;
+      else if (m.type === 'depart') type = 1;
+      else if (m.type === 'roundabout' || m.type === 'rotary') type = 26;
+      else if (m.type === 'exit roundabout' || m.type === 'exit rotary') type = 27;
+      else if (m.type === 'merge') type = 25;
+      else if (m.type === 'on ramp' || m.type === 'off ramp') type = 17;
+      else if (m.type === 'fork' || m.type === 'end of road' || m.type === 'continue' || m.type === 'new name') type = OSRM_MOD[m.modifier] || 7;
+      else type = OSRM_MOD[m.modifier] || 7;
+      // beginIndex: titik shape terdekat dengan lokasi maneuver (cari ke depan sahaja)
+      let bi = cursor;
+      if (m.location) {
+        let bd = Infinity;
+        const lim = Math.min(shape.length, cursor + 600);
+        for (let i = cursor; i < lim; i++) {
+          const d = segDist([m.location[0], m.location[1]], shape[i]);
+          if (d < bd) { bd = d; bi = i; }
+        }
+      }
+      steps.push({
+        type: type,
+        text: (MANEUVER[type] || ['Terus','straight'])[0],
+        dir: (MANEUVER[type] || ['Terus','straight'])[1],
+        beginIndex: bi,
+        endIndex: bi,
+        time: st.duration || 0,
+        distance: st.distance || 0,
+        location: shape[bi] || shape[0],
+        name: st.name || '',
+        exitNumber: null,
+        toward: m.exit ? String(m.exit) : null,
+        postInstr: '',
+      });
+      cursor = bi;
+    });
+  });
+  for (let i = 0; i < steps.length - 1; i++) steps[i].endIndex = steps[i + 1].beginIndex;
+  if (steps.length) steps[steps.length - 1].endIndex = shape.length - 1;
+  return { shape: shape, steps: steps, distance: r.distance, duration: r.duration };
+}
+
+function routeOsrm(base, locations, costing) {
+  const profile = costing === 'pedestrian' ? 'foot' : costing === 'bicycle' ? 'bike' : 'driving';
+  const coords = locations.map(l => l.lon + ',' + l.lat).join(';');
+  const url = base + '/route/v1/' + profile + '/' + coords +
+    '?overview=full&geometries=geojson&steps=true&alternatives=true';
+  return fetchWithTimeout(url, {}, 9000).then(resp => {
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    return resp.json();
+  }).then(d => {
+    if (d.code !== 'Ok' || !d.routes || !d.routes.length) throw new Error(d.code || 'NO_ROUTE');
+    return d.routes.map(parseOsrmTrip);
+  });
+}
+
+const ROUTE_PROVIDERS = [
+  { name: 'valhalla',     run: (loc, c, o) => routeValhalla(loc, c, o) },
+  { name: 'osrm-fossgis', run: (loc, c, o) => routeOsrm('https://routing.openstreetmap.de/routed-car', loc, c) },
+  { name: 'osrm-project', run: (loc, c, o) => routeOsrm('https://router.project-osrm.org', loc, c) },
+];
+
+async function routeWithFailover(locations, costing, costOpts) {
+  const errors = [];
+  for (let i = 0; i < ROUTE_PROVIDERS.length; i++) {
+    const pr = ROUTE_PROVIDERS[i];
+    try {
+      const t0 = Date.now();
+      const routes = await pr.run(locations, costing, costOpts);
+      if (routes && routes.length) {
+        const ms = Date.now() - t0;
+        if (i > 0) telLog('route_failover', pr.name + ' ganti selepas ' + errors.join('|') + ' (' + ms + 'ms)');
+        S._routeProvider = pr.name;
+        return { routes: routes, reason: null };
+      }
+      errors.push(pr.name + ':empty');
+    } catch (e) {
+      const msg = (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'error');
+      errors.push(pr.name + ':' + msg);
+    }
+  }
+  telLog('route_all_failed', errors.join(' | '));
+  return { routes: [], reason: 'Semua pelayan laluan tidak dapat dihubungi. Semak internet & cuba lagi.' };
+}
+
+// ---- Fetch route — sokong multi-stop (waypoints) ----
 async function fetchRoute(from, to) {
   const opts = getRouteOptions();
   // pemetaan mod perjalanan -> costing Valhalla
@@ -1213,36 +1348,17 @@ async function fetchRoute(from, to) {
   S.stops.forEach(st => locations.push({ lat: st.lat, lon: st.lng }));
   locations.push({ lat: to[1], lon: to[0] });
 
-  const body = {
-    locations: locations,
-    costing: costing,
-    costing_options: { [costing]: costOpts },
-    directions_options: { units: 'kilometers' },
-    alternates: (costing === 'auto' || costing === 'auto_shorter') ? 2 : 0,
-  };
-
   // Semasa navigasi, jangan tunjuk toast (reroute senyap)
   if (!S.navigating) toast('Mengira laluan…', 6000);
   try {
-    const resp = await fetch('https://valhalla1.openstreetmap.de/route', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const d = await resp.json();
-    // RouteStatus macam Navigation SDK: bezakan sebab kegagalan
-    if (!resp.ok) {
-      telLog('route_status', 'HTTP ' + resp.status);
-      toast(resp.status >= 500 ? 'Server laluan sibuk. Cuba lagi.' : 'Ralat sambungan.');
+    // #1 Failover berlapis: Valhalla -> OSRM FOSSGIS -> OSRM project-osrm
+    const res = await routeWithFailover(locations, costing, costOpts);
+    if (!res.routes.length) {
+      telLog('route_status', res.reason || 'NO_ROUTE_FOUND');
+      toast(res.reason || 'Tiada laluan ditemui ke destinasi ini');
       return;
     }
-    if (!d.trip) {
-      telLog('route_status', d.error ? 'error: ' + JSON.stringify(d.error).slice(0,150) : 'NO_ROUTE_FOUND');
-      toast('Tiada laluan ditemui ke destinasi ini');
-      return;
-    }
-    const routes = [d.trip];
-    if (d.alternates) d.alternates.forEach(a => routes.push(a.trip));
-    S.allRoutes = routes.map(parseTrip);
+    S.allRoutes = res.routes;
     S.route = S.allRoutes[0];
     S.steps = S.route.steps;
     S.stepIdx = 0;
@@ -1253,6 +1369,11 @@ async function fetchRoute(from, to) {
     // Semasa navigasi (reroute), JANGAN buka panel laluan / zoom keluar —
     // gerak kerja Waze/Maps: reroute senyap di latar, paparan kekal pada anak panah.
     if (S.navigating) {
+      // PENTING: reset interpolasi anak panah. Tanpa ini arrowPrev/arrowCur masih
+      // pegang posisi laluan LAMA -> anak panah terbang merentas peta dan
+      // sempadan kelabu/ungu jadi "terabur" selepas reroute.
+      resetArrowForNewRoute();
+      if (S.userPos) smoothMoveTo(S.userPos, S.heading, { instant: true });
       updateNavigation();
     } else {
       showRouteSummary();
@@ -1601,7 +1722,10 @@ function startNavigation() {
   camState = null;  // reset kamera damped untuk trip baharu
   if (arrowCur && !arrowRafOn) { arrowRafOn = true; requestAnimationFrame(arrowFrame); }
   S._lastStep = -1;
-  S._lastSpoken = false;
+  S._spokenRungs = 0;
+  S._speedHist = [];      // reset sampel kelajuan (faktor trafik)
+  S._lastAltCheck = 0;    // benarkan semakan laluan lebih laju awal
+  S._matchIdx = null;     // reset map-matching untuk laluan baharu
   S._navStart = null; // reset ETA baseline untuk trip baru
   S._maxShapeIdx = null; // reset progres monotonik untuk trip baru
   S._lastBoundF = null;
@@ -1659,10 +1783,15 @@ function nearestShapeIndex(shape, pos) {
 }
 
 function updateNavigation() {
-  if (S.navigating) { updateSpeedWarning(); recordTripPoint(); }
+  if (S.navigating) { updateSpeedWarning(); recordTripPoint(); recordSpeedSample(); }
   if (!S.navigating || !S.userPos || !S.route) return;
   const shape = S.route.shape;
-  let curIdx = nearestShapeIndex(shape, S.userPos);
+  // Map-matching (bukan titik terdekat mentah) — kurangkan salah indeks
+  // akibat GPS drift, jadi distToManeuver & ETA lebih tepat.
+  let curIdx;
+  const _m = matchRoutePosition(S.userPos, S.heading, S._maxShapeIdx);
+  if (_m && _m.conf > 0) { curIdx = Math.floor(_m.idx); S._matchIdx = _m.idx; }
+  else curIdx = nearestShapeIndex(shape, S.userPos);
 
   // Kekal monotonic: posisi sepanjang laluan hanya boleh naik (ke hadapan).
   // GPS drift ke belakang (biasa di simpang rapat / berhenti) TIDAK boleh
@@ -1746,7 +1875,6 @@ function updateNavigation() {
     ? ('Susur ' + next.exitNumber + (next.toward ? ' · ' + next.toward : ''))
     : (next.toward || '');
 
-  const instr = next.text + (next.name ? ' ke ' + next.name : '');
   $('navinstruction').textContent = next.text;
   $('navdistance').textContent = fmtDist(distToManeuver)
     + (next.name ? ' · ' + next.name : '')
@@ -1765,18 +1893,46 @@ function updateNavigation() {
   // navremaining kini bebas — guna untuk baki jarak
   $('navremaining').textContent = 'Baki ' + fmtDist(Math.max(0, S.route.distance - distanceAlong(shape, 0, curIdx)));
 
-  // Sebut TTS hanya bila dekat simpang (jarak ≤ ambang), bukan sebaik step berubah.
-  // Ambang berbeza ikut jenis maneuver: belok biasa ~80m, lebuh raya ~150m.
-  const isHighway = (next.name || '').toLowerCase().includes('lebuh');
-  const speakThreshold = isHighway ? 150 : 80;
+  // =====================================================================
+  // #4  PANDUAN SUARA BERTANGGA (gaya Maps/Waze)
+  // Dulu: SATU sebutan sahaja (80m / 150m). Kalau radio kuat atau tumpuan
+  // hilang, pengguna terlepas simpang dan tiada peluang kedua.
+  // Sekarang 3 peringkat: jauh (persediaan) -> dekat (tindakan) -> sekarang.
+  // Ditambah chaining: "Belok kanan, kemudian belok kiri" bila dua simpang
+  // rapat (< 300m) — sama macam Maps.
+  // =====================================================================
+  const nm = (next.name || '').toLowerCase();
+  const isHighway = nm.includes('lebuh') || nm.includes('highway') || nm.includes('expressway');
+  const ladder = isHighway ? [1500, 500, 150] : [800, 200, 40];
+
   if (S._lastStep !== S.stepIdx) {
-    // Step baru — rekod, tapi belum sebut (tunggu dekat)
     S._lastStep = S.stepIdx;
-    S._lastSpoken = false;
+    S._spokenRungs = 0;   // tangga baharu untuk maneuver baharu
   }
-  if (!S._lastSpoken && distToManeuver <= speakThreshold) {
-    S._lastSpoken = true;
-    speak(instr);
+  if (S._spokenRungs == null) S._spokenRungs = 0;
+
+  // Ambil tangga TERDALAM yang sudah dilalui tetapi belum disebut.
+  // (Elak sebut dua kali bila GPS melompat 900m -> 150m dalam satu tik.)
+  let rung = -1;
+  for (let i = ladder.length - 1; i >= 0; i--) {
+    if (distToManeuver <= ladder[i] && i >= S._spokenRungs) { rung = i; break; }
+  }
+  if (rung >= 0) {
+    const d = ladder[rung];
+    let say;
+    if (rung === ladder.length - 1) {
+      say = next.text + ' sekarang';
+    } else {
+      const dTxt = d >= 1000 ? (d / 1000) + ' kilometer' : d + ' meter';
+      say = 'Dalam ' + dTxt + ', ' + next.text.toLowerCase();
+    }
+    // Chaining: maneuver seterusnya rapat (< 300m) -> sebut sekali gus
+    if (rung === 0 && nextNext && nextNext.beginIndex > next.beginIndex) {
+      const gap = distanceAlong(shape, next.endIndex, nextNext.beginIndex);
+      if (gap > 0 && gap < 300) say += ', kemudian ' + nextNext.text.toLowerCase();
+    }
+    speak(say);
+    S._spokenRungs = rung + 1;
   }
 
   // ArrivalListener: step terakhir ialah "tiba" + kita dah sampai (< 30m) → trigger
@@ -1791,7 +1947,7 @@ function updateNavigation() {
   }
 
   const remaining = S.route.distance - distanceAlong(shape, 0, curIdx);
-  $('naveta').textContent = etaText(remaining);
+  $('naveta').textContent = etaText(remaining, curIdx);
 
   // Bearing = arah jalan SEMASA (titik shape sekarang → titik seterusnya),
   // bukan arah ke simpang. Ini elak peta "berpusing" menghala simpang
@@ -1801,23 +1957,126 @@ function updateNavigation() {
   // (ini + arrowFrame) dengan parameter berbeza = kamera lompat = FLICKER.
   const nextShapePt = shape[Math.min(curIdx + 3, shape.length - 1)];
   S.roadBearing = bearingTo(shape[curIdx], nextShapePt);
+
+  // #5 Semakan laluan lebih laju (dithrottle 120s dalam fungsi itu sendiri)
+  checkFasterRoute();
 }
 
 // ETA stabil: guna tempoh laluan (Valhalla) sebagai asas, bukan kelajuan semasa.
 // Kelajuan GPS berubah-ubah (berhenti di lampu, dsb) sebab tu ETA lama melompat.
-function etaText(remainingM) {
-  // Catat masa mula navigasi + baki jarak awal (untuk kira progress stabil)
-  if (!S._navStart) {
-    S._navStart = Date.now();
-    S._navStartDist = S.route ? S.route.distance : remainingM;
-    S._navStartDur = S.route ? S.route.duration : (remainingM / (40 * 1000 / 3600));
+// =====================================================================
+// #2  ETA BERASASKAN SEGMEN + TRAFIK
+// Versi lama: remainSec = duration_asal x (baki jarak / jarak asal).
+// Itu 100% JARAK, sifar masa -> kalau tersangkut 20 min dalam jam, ETA
+// TIDAK bergerak langsung. Maps kira dari baki jarak / kelajuan hidup.
+// Di sini: setiap step ada kelajuan tersirat sendiri (jarak/masa Valhalla),
+// didarab faktor trafik dari kelajuan sebenar 60 saat lepas.
+// =====================================================================
+function recordSpeedSample() {
+  if (!S.navigating) return;
+  const now = Date.now();
+  if (!S._speedHist) S._speedHist = [];
+  const last = S._speedHist[S._speedHist.length - 1];
+  if (last && now - last.t < 900) return;
+  S._speedHist.push({ t: now, v: Math.max(0, (S.speed || 0) / 3.6) });
+  if (S._speedHist.length > 90) S._speedHist.shift();
+}
+
+function stepSpeedMps(step, shape) {
+  const d = (step.distance != null && step.distance > 0)
+    ? step.distance : distanceAlong(shape, step.beginIndex, step.endIndex);
+  if (d > 3 && step.time > 0) return d / step.time;   // m/s
+  return 13.9;                                        // 50 km/j lalai
+}
+
+// Nisbah kelajuan sebenar vs jangkaan sepanjang 60s lepas.
+// Tersangkut -> ETA dipanjangkan. Laju lancar -> kekal.
+function liveTrafficFactor() {
+  const h = S._speedHist;
+  if (!h || h.length < 4) return 1;
+  const now = Date.now();
+  const recent = h.filter(p => now - p.t < 60000);
+  if (recent.length < 4) return 1;
+  const avg = recent.reduce((a, p) => a + p.v, 0) / recent.length;
+  if (avg < 1.5) return 1.6;
+  if (avg < 4) return 1.35;
+  if (avg < 8) return 1.15;
+  return 1;
+}
+
+function remainingTimeSec(curIdx) {
+  const shape = S.route && S.route.shape;
+  const steps = S.steps || [];
+  if (!shape || shape.length < 2) return 0;
+  const end = shape.length - 1;
+  if (curIdx == null || curIdx >= end) return 0;
+  let t = 0, covered = curIdx;
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i];
+    const from = Math.max(curIdx, st.beginIndex);
+    const to = Math.min(end, st.endIndex);
+    if (to <= from) continue;
+    const d = distanceAlong(shape, from, to);
+    if (d <= 0) continue;
+    t += d / stepSpeedMps(st, shape);
+    if (to > covered) covered = to;
   }
-  const elapsed = (Date.now() - S._navStart) / 1000; // saat sejak mula
-  // Baki tempoh = tempoh asal × (baki jarak / jarak asal), tolak masa dah berlalu
-  const progressRatio = S._navStartDist > 0 ? (remainingM / S._navStartDist) : 0;
-  const remainSec = S._navStartDur * progressRatio;
-  const arr = new Date(Date.now() + remainSec * 1000);
-  return 'Tiba ' + formatTimeBM(arr);
+  if (covered < end) {
+    t += distanceAlong(shape, Math.max(curIdx, covered), end) / 13.9;
+  }
+  return t * liveTrafficFactor();
+}
+
+function etaText(remainingM, curIdx) {
+  const sec = remainingTimeSec(curIdx);
+  if (!(sec > 0)) return 'Tiba —';
+  const arr = new Date(Date.now() + sec * 1000);
+  const mins = Math.round(sec / 60);
+  return 'Tiba ' + formatTimeBM(arr) + (mins > 0 ? ' · ' + mins + ' min' : '');
+}
+
+// =====================================================================
+// #5  SEMAKAN LALUAN LEBIH LAJU (PROAKTIF)
+// Maps semak setiap ~2 min sama ada ada laluan lebih laju. Kita hanya
+// reroute bila tersasar — jadi kita sentiasa terlekat pada laluan pertama.
+// =====================================================================
+async function checkFasterRoute() {
+  if (!S.navigating || !S.route || !S.dest || simTimer) return;
+  if (!S.userPos) return;
+  if (Date.now() - (S._lastAltCheck || 0) < 120000) return;
+  S._lastAltCheck = Date.now();
+  const locations = [{ lat: S.userPos[1], lon: S.userPos[0] }];
+  S.stops.forEach(st => locations.push({ lat: st.lat, lon: st.lng }));
+  locations.push({ lat: S.dest.lat, lon: S.dest.lng });
+  try {
+    const res = await routeWithFailover(locations, 'auto', {});
+    if (!res.routes || res.routes.length < 2) return;
+    const curIdx = S._maxShapeIdx != null ? S._maxShapeIdx : 0;
+    const curRemain = remainingTimeSec(curIdx);
+    if (!(curRemain > 60)) return;
+    let best = null, bestDur = Infinity;
+    for (let i = 1; i < res.routes.length; i++) {
+      const r = res.routes[i];
+      if (r.duration > 0 && r.duration < bestDur) { bestDur = r.duration; best = r; }
+    }
+    if (!best) return;
+    const save = curRemain - bestDur;
+    if (save < 90) return;
+    telLog('faster_route', 'jimat ' + Math.round(save) + 's');
+    toast('⚡ Laluan lebih laju dijumpai — jimat ' + Math.round(save / 60) + ' min. Ketik untuk tukar.', 9000, () => {
+      if (!S.navigating) return;
+      S.route = best;
+      S.steps = best.steps;
+      S.stepIdx = 0;
+      S._lastStep = -1;
+      S._spokenRungs = 0;
+      resetArrowForNewRoute();
+      drawRoute(best);
+      if (S.userPos) smoothMoveTo(S.userPos, S.heading, { instant: true });
+      updateNavigation();
+      toast('Laluan ditukar', 2500);
+    });
+  } catch (e) {}
 }
 
 // Format masa Bahasa Melayu yang betul (beza pagi/tengah hari/petang/malam):
@@ -1935,25 +2194,101 @@ let arrowLastTickAt = 0;    // masa tik GPS terakhir datang
 let arrowVel = [0, 0];      // halaju semasa (darjah/saat) - untuk extrapolate bila GPS lambat
 
 // Sediakan tik GPS/sim baharu. Fungsi ini TIDAK melukis - gelung rAF yang melukis.
+// =====================================================================
+// #3  MAP-MATCHING
+// nearestShapeIndex() ambil titik TERDEKAT mentah. GPS telefon dalam bandar
+// ralat 30-80m, jadi anak panah lompat sisi jalan, dan pada kelajuan rendah
+// ia goyang. Di sini kita skor setiap SEGMEN: jarak serenjang + penalti
+// hala tuju. Segmen arah bertentangan (jalan dua hala) ditolak.
+// Pulangkan indeks PECAHAN supaya gerakan licin, bukan lompat per-titik.
+// =====================================================================
+function matchRoutePosition(pos, heading, prevIdx) {
+  const shape = S.route && S.route.shape;
+  if (!shape || shape.length < 2) return null;
+  const n = shape.length;
+  const centre = (prevIdx == null || isNaN(prevIdx)) ? null : Math.floor(prevIdx);
+  const lo = centre == null ? 0 : Math.max(0, centre - 40);
+  const hi = centre == null ? n - 2 : Math.min(n - 2, centre + 40);
+  let best = null;
+  for (let i = lo; i <= hi; i++) {
+    const a = shape[i], b = shape[i + 1];
+    // unjuran ke satah tempatan (cukup tepat untuk < 2 km)
+    const latRef = (a[1] + b[1]) * 0.5 * Math.PI / 180;
+    const kx = Math.cos(latRef) * 111320, ky = 110540;
+    const ax = a[0] * kx, ay = a[1] * ky;
+    const dx = (b[0] * kx) - ax, dy = (b[1] * ky) - ay;
+    const px = pos[0] * kx, py = pos[1] * ky;
+    const len2 = dx * dx + dy * dy;
+    let t = len2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    const qx = ax + dx * t, qy = ay + dy * t;
+    const dist = Math.hypot(px - qx, py - qy);
+    let score = dist;
+    if (heading != null && dist < 150) {
+      const segBrg = bearingTo(a, b);
+      const dh = Math.abs(((segBrg - heading + 540) % 360) - 180); // 0..180
+      score += (dh / 180) * 45;   // 180 darjah = +45 m: tolak arah bertentangan
+    }
+    if (!best || score < best.score) {
+      best = { score: score, dist: dist, idx: i + t,
+               snapped: [qx / kx, qy / ky], segBrg: bearingTo(a, b) };
+    }
+  }
+  if (!best) return null;
+  best.conf = best.dist < 25 ? 1 : best.dist < 60 ? 0.7 : best.dist < 120 ? 0.4 : 0;
+  return best;
+}
+
+// Reset interpolasi anak panah bila laluan BERTUKAR (reroute / tukar alternatif).
+// Tanpa ini arrowPrev/arrowCur masih pegang posisi laluan lama -> anak panah
+// terbang merentas peta dan sempadan kelabu/ungu jadi "terabur".
+function resetArrowForNewRoute() {
+  arrowCur = null;
+  arrowPrev = null;
+  arrowRendered = null;
+  arrowHeadingFrom = null;
+  arrowHeadingTo = null;
+  arrowVel = [0, 0];
+  arrowLastTickAt = 0;
+  camState = null;
+  S._matchIdx = null;
+  S._maxShapeIdx = null;
+  S._lastBoundF = null;
+}
+
 function smoothMoveTo(pos, headingDeg, opts) {
   opts = opts || {};
   let to = pos;
-  // Snap ke laluan semasa navigasi: anak panah melekat pada jalan (dalam 60m sahaja)
+  // Snap ke laluan semasa navigasi: anak panah melekat pada jalan.
+  // Guna map-matching (jarak + hala tuju), bukan titik terdekat mentah.
   if (S.navigating && S.route && S.route.shape && S.route.shape.length) {
-    const idx = nearestShapeIndex(S.route.shape, pos);
-    const snap = S.route.shape[idx];
-    if (snap && segDist(pos, snap) < 60) to = snap;
+    const m = matchRoutePosition(pos, headingDeg != null ? headingDeg : S.heading, S._matchIdx);
+    if (m && m.conf > 0) {
+      S._matchIdx = m.idx;
+      to = m.snapped;
+      // Berhenti/bergerak perlahan: heading GPS tak stabil -> ikut bearing segmen
+      if (headingDeg == null && (S.speed || 0) < 12) headingDeg = m.segBrg;
+    } else {
+      S._matchIdx = null;
+    }
   }
   const now = performance.now();
   if (!arrowRendered || opts.instant) {
-    // kali pertama / mula sim: letak terus
+    // kali pertama / mula sim / selepas reroute: letak terus
     arrowRendered = to;
     arrowHeadingRendered = headingDeg != null ? headingDeg : 0;
     arrowPrev = { pos: to, t: now };
-    arrowCur = null;
+    // arrowCur dipegang pada titik sama (bukan null): gelung arrowFrame terus
+    // hidup supaya kamera damped + sempadan kelabu/ungu tak mati menunggu tik.
+    arrowCur = { pos: to, t: now };
+    arrowHeadingFrom = arrowHeadingRendered;
+    arrowHeadingTo = arrowHeadingRendered;
+    arrowVel = [0, 0];
+    arrowLastTickAt = now;
     if (S.userMarker) { S.userMarker.setLngLat(to); S.userMarker.setRotation(arrowHeadingRendered); }
     arrowZoom = zoomForSpeed(S.speed);
     if (followMode && S.navigating) followBearing(arrowHeadingRendered, to, arrowZoom);
+    if (!arrowRafOn) { arrowRafOn = true; requestAnimationFrame(arrowFrame); }
     return;
   }
   // Tik baharu -> sasaran. ASAL mesti POSISI YANG DIPAPAR SEKARANG (bukan tik lepas),
@@ -2344,7 +2679,8 @@ function simStart() {
     S.speed = simSpeedKmh(S.simIdx, stepMeters);
     // Salurkan melalui onPosition-like path (guna updateNavigation terus)
     S.userPos = [lng, lat];
-    smoothMoveTo(S.userPos, bearingTo(prev, [lng, lat]));
+    S.heading = bearingTo(prev, [lng, lat]);
+    smoothMoveTo(S.userPos, S.heading);
     updateNavigation();
     updateSpeedDisplay();
   }, tickMs);
