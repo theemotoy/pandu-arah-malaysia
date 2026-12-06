@@ -39,11 +39,41 @@
    > PWABuilder bungkus PWA jadi APK sebenar tanpa perlu Java/Android Studio di PC kau.
 
 ## Nota teknikal (kejujuran)
-- **Peta**: OpenStreetMap + gaya "Liberty" (OpenFreeMap) — terkini & percuma.
-- **Routing**: Valhalla (`valhalla1.openstreetmap.de`) — sokong elak tol/lebuhraya, terpendek & alternatif. Pelayan demo awam, percuma untuk kegunaan peribadi. Untuk produksi/trafik tinggi perlu self-host.
-- **Server**: TIADA server sendiri. Semua data datang dari servis awam percuma (peta, routing, carian). PC kau tak perlu hidup; yang perlu hidup cuma hosting fail statik (GitHub Pages).
+- **Peta**: OpenStreetMap + gaya "Liberty" (OpenFreeMap) — terkini & percuma. Data tile dibina semula berkala; app ambil build baharu secara automatik.
+- **Routing**: berlapis dengan failover — Valhalla (`valhalla1.openstreetmap.de`) → OSRM FOSSGIS → OSRM project-osrm. Sokong elak tol/lebuhraya, terpendek & alternatif. Semua pelayan demo awam; untuk trafik tinggi perlu self-host.
+- **Server**: 4 Cloudflare Worker (AI, geocode, places, traffic) + D1. Hosting fail statik di GitHub Pages.
 - **"100% tepat"**: tiada peta yang 100%. OSM Malaysia antara paling terperinci, sentiasa dikemaskini.
-- **Trafik/keseesakan masa nyata**: belum ada (perlu data crowd-sourced macam Waze).
+- **Trafik/keseesakan masa nyata**: ada (crowd-source anonim melalui worker traffic, TTL 10 minit).
+
+## Worker Cloudflare
+
+Empat worker dalam `cloudflare-*/`. Setiap satu ada `package.json` sendiri (wrangler dipin).
+
+```bash
+cd cloudflare-traffic
+npm install
+npm run dev      # uji setempat (workerd + D1 setempat)
+npm run deploy   # deploy ke Cloudflare (perlu `wrangler login`)
+```
+
+### Ujian sebelum deploy
+
+```bash
+node --test tests/workers.test.mjs
+```
+
+Menguji keempat-empat worker hujung-ke-hujung guna **SQLite sebenar** (`node:sqlite`) dengan `schema.sql` asal — bukan mock. Jalankan ini **sebelum** naik `wrangler` atau `compatibility_date`.
+
+### Naik taraf wrangler / compatibility_date
+
+1. Kemas `compatibility_date` dalam `wrangler.toml`.
+2. `cd <worker> && npx wrangler deploy --dry-run` — sahkan bundle.
+3. `npx wrangler dev` — sahkan runtime **benar-benar** start. Tarikh melebihi had workerd terbundle akan gagal di sini (bukan di produksi, tapi anda takkan tahu tanpa ujian ini).
+4. `node --test tests/workers.test.mjs`
+5. Baru `npm run deploy`.
+
+**Had semasa:** `compatibility_date = "2026-10-30"` — maksimum yang disokong workerd terbundle (`1.20261201.1`). Tarikh `2026-12-01` gagal start setempat.
+
 
 ## Struktur fail
 ```

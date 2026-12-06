@@ -5,3 +5,9 @@ Thumbs.db
 
 # Cloudflare Wrangler cache (mengandungi token akaun)
 .wrangler/
+
+# Node dependencies (wrangler)
+node_modules/
+
+# Artifak bundle wrangler (hasil --dry-run / --outdir)
+cloudflare-*/tmp/

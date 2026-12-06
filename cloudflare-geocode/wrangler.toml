@@ -1,3 +1,8 @@
 name = "halatuju-geocode"
 main = "src/index.js"
-compatibility_date = "2025-01-01"
+# Tarikh keserasian runtime. Dinaikkan dari 2025-01-01.
+# Had 2026-10-30 = maksimum yang disokong workerd terbundle (1.20261201.1);
+# tarikh lebih baharu (cth 2026-12-01) gagal start `wrangler dev` setempat.
+# Nota: mulai 2026-08-04, nodejs_compat AKTIF sendiri — worker ini tidak
+# guna API Node (disahkan tests/workers.test.mjs), jadi selamat.
+compatibility_date = "2026-10-30"
