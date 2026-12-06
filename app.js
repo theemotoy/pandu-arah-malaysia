@@ -1408,18 +1408,38 @@ function parseTrip(trip) {
   };
 }
 
+// Jalankan fn bila source 'route' benar-benar wujud.
+// Tanpa ini: kalau laluan dikira SEBELUM style selesai dimuat (rangkaian
+// perlahan / sejurus buka app), drawRoute() senyap gagal dan pengguna
+// nampak peta kosong tanpa laluan walaupun laluan sudah dikira.
+function whenRouteReady(fn) {
+  if (!S.map) return;
+  if (S.map.getSource('route')) { fn(); return; }
+  if (S.map.loaded()) {
+    addRouteLayers();
+    if (S.map.getSource('route')) fn();
+    return;
+  }
+  S.map.once('load', () => {
+    addRouteLayers();
+    if (S.map.getSource('route')) fn();
+  });
+}
+
 function drawRoute(route) {
-  const src = S.map.getSource('route');
-  const travelledSrc = S.map.getSource('route-travelled');
-  const shape = route.shape;
-  // Baki laluan (ungu) + laluan dah dilalui (kelabu)
-  if (src) src.setData(lineGeoJSON(shape, 0));
-  if (travelledSrc) travelledSrc.setData(emptyLine());
-  // Semasa navigasi, jangan fitBounds (akan zoom keluar dari anak panah)
-  if (S.navigating) return;
-  const bounds = shape.reduce((b,c)=>b.extend(c),
-    new maplibregl.LngLatBounds(shape[0], shape[0]));
-  S.map.fitBounds(bounds, { padding: 80 });
+  whenRouteReady(() => {
+    const src = S.map.getSource('route');
+    const travelledSrc = S.map.getSource('route-travelled');
+    const shape = route.shape;
+    // Baki laluan (ungu) + laluan dah dilalui (kelabu)
+    if (src) src.setData(lineGeoJSON(shape, 0));
+    if (travelledSrc) travelledSrc.setData(emptyLine());
+    // Semasa navigasi, jangan fitBounds (akan zoom keluar dari anak panah)
+    if (S.navigating) return;
+    const bounds = shape.reduce((b,c)=>b.extend(c),
+      new maplibregl.LngLatBounds(shape[0], shape[0]));
+    S.map.fitBounds(bounds, { padding: 80 });
+  });
 }
 
 function lineGeoJSON(shape, fromIdx) {
@@ -1914,8 +1934,12 @@ function updateNavigation() {
   // Ambil tangga TERDALAM yang sudah dilalui tetapi belum disebut.
   // (Elak sebut dua kali bila GPS melompat 900m -> 150m dalam satu tik.)
   let rung = -1;
-  for (let i = ladder.length - 1; i >= 0; i--) {
-    if (distToManeuver <= ladder[i] && i >= S._spokenRungs) { rung = i; break; }
+  // Langkah "tiba" ada pengumuman sendiri di bawah — jangan ulang dalam tangga
+  // (jika tidak: "Dalam 800 meter, anda telah tiba" — pelik dan keliru).
+  if (next.dir !== 'arrive') {
+    for (let i = ladder.length - 1; i >= 0; i--) {
+      if (distToManeuver <= ladder[i] && i >= S._spokenRungs) { rung = i; break; }
+    }
   }
   if (rung >= 0) {
     const d = ladder[rung];
