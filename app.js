@@ -1968,7 +1968,8 @@ function startNavigation() {
   $('quickmenu').classList.add('hidden');
   $('navbottom').classList.remove('hidden');
   $('speedbox').classList.remove('hidden');
-  $('limitbox').classList.remove('hidden');
+  // Had laju TIDAK ditunjuk di sini: checkSpeedLimit() akan munculkannya
+  // hanya bila Overpass pulangkan nilai sebenar (elak lencana "—" palsu).
   followMode = true;
   // Kamera: zoom ikut kelajuan (bukan 17 tetap), lalu pastikan gelung pursuit (60fps) hidup
   S.map.jumpTo({ zoom: zoomForSpeed(S.speed), pitch: (S.pitch3d === false ? 0 : 45), padding: { top: Math.round(window.innerHeight * 0.52), bottom: Math.round(window.innerHeight * 0.08), left: 60, right: 80 } });

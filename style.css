@@ -256,7 +256,8 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
 .nft.off svg { fill:#202124; }
 
 /* ===== Bar bawah navigasi (satu bar bersatu: laju + ETA + Tamat) ===== */
-#navbottom { position:absolute; left:12px; right:12px; bottom:14px; z-index:7;
+#navbottom { position:absolute; left:12px; right:12px; z-index:7;
+  bottom:calc(14px + env(safe-area-inset-bottom, 0px));
   display:flex; align-items:center; gap:10px;
   background:rgba(32,33,36,.92); color:#fff; border-radius:18px;
   padding:10px 12px; box-shadow:var(--shadow-lg); }
