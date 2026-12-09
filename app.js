@@ -1986,6 +1986,9 @@ function startNavigation() {
   S._offRouteSince = null; // reset pemasa reroute untuk trip baru
   S._offRouteLogged = false;
   S._arrived = false; // reset ArrivalListener untuk trip baru
+  // Had laju: sembunyi sehingga Overpass pulangkan nilai (elak lencana "—"
+  // merah yang kelihatan seperti ralat pada beberapa saat pertama).
+  const lb0 = $('limitbox'); if (lb0) lb0.classList.add('hidden');
   keepScreenOn(true); // skrin kekal hidup semasa memandu
   startBackgroundAudio(); // audio latar: arahan bunyi walaupun skrin padam
   startTripRecording(); // rekod jejak GPX

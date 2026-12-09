@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link href="https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=68" rel="stylesheet">
+<link href="style.css?v=69" rel="stylesheet">
 </head>
 <body>
 <div id="map"></div>
@@ -206,7 +206,7 @@
 <div id="navbottom" class="hidden">
   <div class="speed-cluster">
     <div id="speedbox"><span id="speedval">0</span><span class="unit">km/j</span></div>
-    <div id="limitbox"><span id="limitval">—</span></div>
+    <div id="limitbox" class="hidden"><span id="limitval">—</span></div>
   </div>
   <div class="eta-cluster">
     <div id="naveta">—</div>
@@ -328,7 +328,7 @@ else console.error('MapLibre tidak dapat dimuat dari mana-mana CDN');
 </script>
 <script src="places-johor.js?v=44"></script>
 <script src="rnr-johor.js?v=44"></script>
-<script src="app.js?v=81"></script>
+<script src="app.js?v=82"></script>
 <script src="ui.js?v=7"></script>
 </body>
 </html>
