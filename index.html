@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link href="https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=50" rel="stylesheet">
+<link href="style.css?v=68" rel="stylesheet">
 </head>
 <body>
 <div id="map"></div>
@@ -22,6 +22,9 @@
   <div class="search-box">
     <svg class="ic ic-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
     <input id="q" type="text" placeholder="Cari tempat atau destinasi" autocomplete="off">
+    <button id="catbtn" class="mic" title="Kategori">
+      <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z"/></svg>
+    </button>
     <button id="micbtn" class="mic" title="Carian suara">
       <svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
     </button>
@@ -180,16 +183,24 @@
 
 <!-- ===== Banner navigasi aktif (atas) ===== -->
 <div id="navbanner" class="hidden">
-  <div id="navmaneuver" class="maneuver-icon"></div>
-  <div class="nav-text">
-    <div id="navinstruction">—</div>
-    <div id="navdistance">—</div>
-    <div id="lightbar" class="hidden">
-      <span class="lb-label">Kemudian</span>
-      <span id="lightbar-next">—</span>
+  <div class="nav-row">
+    <div id="navmaneuver" class="maneuver-icon"></div>
+    <div class="nav-text">
+      <div id="navinstruction">—</div>
+      <div id="navdistance">—</div>
+      <div id="navsign" class="hidden"></div>
+      <div id="lightbar" class="hidden">
+        <span class="lb-label">Kemudian</span>
+        <span id="lightbar-next">—</span>
+      </div>
     </div>
   </div>
+  <div id="lanebar" class="hidden"></div>
+  <div id="navprog"><div id="navprogfill"></div></div>
 </div>
+
+<!-- Chip amaran bahaya di hadapan (kamera/polis/kemalangan) -->
+<div id="alertsbar" class="hidden"></div>
 
 <!-- ===== Bar bawah navigasi (satu bar bersih: laju + ETA + Tamat) ===== -->
 <div id="navbottom" class="hidden">
@@ -202,10 +213,23 @@
     <div id="navleft">—</div>
     <div id="navremaining">—</div>
   </div>
-  <button id="recenter" class="ghost">Pusat</button>
+  <button id="recenter" class="ghost icon-only" title="Pusat pada lokasi saya" aria-label="Pusat pada lokasi saya">
+    <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A8.99 8.99 0 0 0 13 3.06V1h-2v2.06A8.99 8.99 0 0 0 3.06 11H1v2h2.06A8.99 8.99 0 0 0 11 20.94V23h2v-2.06A8.99 8.99 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg>
+  </button>
   <button id="stopnav" class="danger">Tamat</button>
   <button id="reportbtn" title="Lapor insiden">
     <svg viewBox="0 0 24 24"><path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1s-2.4.84-2.82 2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+  </button>
+</div>
+
+<!-- Alat peta semasa navigasi (utara/ikut hala, 2D/3D, senyap) -->
+<div id="navtools" class="hidden">
+  <button id="northbtn" class="nft" title="Utara di atas">
+    <svg viewBox="0 0 24 24"><path d="M12 2 4.5 20.29l.71.71L12 18l6.79 3 .71-.71L12 2z"/></svg>
+  </button>
+  <button id="pitchbtn" class="nft" title="Paparan 3D">3D</button>
+  <button id="mutebtn" class="nft" title="Senyapkan suara">
+    <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
   </button>
 </div>
 
@@ -225,6 +249,57 @@
     </div>
   </div>
 </div>
+
+<!-- ===== Kad tempat (ketik peta / hasil carian) ===== -->
+<div id="placecard" class="hidden">
+  <div class="pc-grab" id="pc-grab"><div class="handle-bar"></div></div>
+  <div class="pc-head">
+    <div class="pc-icon" id="pc-icon">📍</div>
+    <div class="pc-title-wrap">
+      <div class="pc-name" id="pc-name">—</div>
+      <div class="pc-sub" id="pc-sub">—</div>
+    </div>
+    <button id="pc-close" class="pc-close" title="Tutup">✕</button>
+  </div>
+  <div class="pc-meta" id="pc-meta"></div>
+  <div class="pc-actions">
+    <button id="pc-nav" class="primary">Pandu</button>
+    <button id="pc-save" class="ghost" title="Simpan">☆</button>
+    <button id="pc-share" class="ghost" title="Kongsi">Kongsi</button>
+  </div>
+  <div class="pc-actions2">
+    <button id="pc-stop" class="ghost">+ Hentian</button>
+    <button id="pc-call" class="ghost hidden">Telefon</button>
+    <button id="pc-site" class="ghost hidden">Laman web</button>
+  </div>
+</div>
+
+<!-- ===== Kategori berdekatan ===== -->
+<div id="catsheet" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-title">Cari berdekatan</div>
+    <div class="modal-sub">Disusun ikut jarak dari lokasi anda</div>
+    <div id="cat-grid"></div>
+    <div class="modal-actions"><button id="cat-close" class="ghost">Tutup</button></div>
+  </div>
+</div>
+
+<!-- ===== Kad tiba di destinasi ===== -->
+<div id="arrivecard" class="modal hidden">
+  <div class="modal-box ac-box">
+    <div class="ac-emoji">🏁</div>
+    <div class="ac-title">Anda telah tiba</div>
+    <div class="ac-sub" id="arrive-sub">—</div>
+    <div class="ac-stats" id="arrive-stats"></div>
+    <div class="modal-actions">
+      <button id="arrive-share" class="ghost">Kongsi</button>
+      <button id="arrive-done" class="primary">Selesai</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Status sambungan ===== -->
+<div id="netbar" class="hidden">📡 Tiada sambungan — menggunakan peta cache</div>
 
 <div id="toast"></div>
 <div id="copyright">HalaTuju © 2026 Ashraf</div>
@@ -253,6 +328,7 @@ else console.error('MapLibre tidak dapat dimuat dari mana-mana CDN');
 </script>
 <script src="places-johor.js?v=44"></script>
 <script src="rnr-johor.js?v=44"></script>
-<script src="app.js?v=76"></script>
+<script src="app.js?v=81"></script>
+<script src="ui.js?v=7"></script>
 </body>
 </html>

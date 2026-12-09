@@ -106,7 +106,7 @@ button { font-family: inherit; }
   overflow:hidden; transition:max-height .25s ease; }
 #routepanel.hidden { display:none; }
 #routepanel.collapsed { max-height:130px; }
-#routepanel:not(.collapsed) { max-height:70vh; }
+#routepanel:not(.collapsed) { max-height:62vh; }
 
 .sheet-handle { display:flex; justify-content:center; padding:10px 0 2px; cursor:pointer; }
 .handle-bar { width:40px; height:4px; border-radius:2px; background:var(--border); }
@@ -121,10 +121,17 @@ button { font-family: inherit; }
 .collapse-btn svg { width:20px; height:20px; fill:var(--ink-2); }
 .collapse-btn.expanded svg { transform:rotate(180deg); }
 
-.sheet-body { padding:0 16px 14px; overflow-y:auto;
+.sheet-body { padding:0 16px 14px; overflow-y:auto; scrollbar-width:none;
   transition:opacity .2s ease, max-height .25s ease; }
+.sheet-body::-webkit-scrollbar { display:none; }
 #routepanel.collapsed .sheet-body { max-height:0; opacity:0; padding:0 16px; overflow:hidden; }
-#routepanel:not(.collapsed) .sheet-body { max-height:60vh; opacity:1; }
+#routepanel:not(.collapsed) .sheet-body { max-height:44vh; opacity:1; }
+
+/* Baris butang utama sentiasa kelihatan (sticky di bawah sheet) — butang
+   "Mula Pandu Arah" tidak boleh tenggelam di bawah lipatan skrin. */
+#routepanel .row { position:sticky; bottom:-14px; margin-top:14px;
+  padding:12px 0 6px; background:var(--card);
+  box-shadow:0 -10px 14px -10px rgba(0,0,0,.18); }
 
 /* Laluan alternatif */
 #alternates { margin-top:8px; display:none; }
@@ -167,16 +174,50 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
 
 /* ===== Banner navigasi (atas) ===== */
 #navbanner { position:absolute; top:12px; left:12px; right:12px; z-index:7;
-  background:rgba(32,33,36,.92); color:#fff; border-radius:14px;
-  padding:12px 14px; box-shadow:var(--shadow-lg);
-  display:flex; align-items:center; gap:12px; }
+  background:rgba(32,33,36,.94); color:#fff; border-radius:16px;
+  padding:12px 14px 10px; box-shadow:var(--shadow-lg);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  overflow:hidden; }
 #navbanner.hidden { display:none; }
-.maneuver-icon { width:44px; height:44px; flex:0 0 auto; display:flex; align-items:center; justify-content:center;
-  background:rgba(255,255,255,.14); border-radius:12px; }
-.maneuver-icon svg { width:34px; height:34px; }
+.nav-row { display:flex; align-items:center; gap:12px; }
+.maneuver-icon { width:54px; height:54px; flex:0 0 auto; display:flex; align-items:center; justify-content:center;
+  background:rgba(138,180,248,.20); border:1px solid rgba(138,180,248,.45); border-radius:15px; position:relative; }
+.maneuver-icon svg { width:42px; height:42px; fill:#fff; }
 .nav-text { flex:1; min-width:0; }
 #navinstruction { font-size:18px; font-weight:700; line-height:1.2; }
-#navdistance { font-size:13px; opacity:.85; margin-top:2px; }
+#navdistance { display:flex; align-items:baseline; gap:8px; margin-top:3px; min-width:0; }
+#navdistance .nd-big { font-size:24px; font-weight:900; line-height:1; color:#8ab4f8;
+  letter-spacing:-.4px; flex:0 0 auto; }
+#navdistance .nd-name { font-size:12px; opacity:.8; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; min-width:0; }
+
+/* Papan tanda susur / arah (gaya Waze) */
+#navsign { display:inline-flex; align-items:center; gap:6px; margin-top:5px;
+  background:#1f6f3f; border:1px solid rgba(255,255,255,.35); border-radius:6px;
+  padding:2px 8px; font-size:12px; font-weight:800; letter-spacing:.3px;
+  max-width:100%; }
+#navsign.hidden { display:none; }
+#navsign .ns-shield { background:#fff; color:#1f6f3f; border-radius:3px;
+  padding:0 5px; font-weight:900; font-size:11px; }
+#navsign .ns-toward { font-weight:600; opacity:.95; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+
+/* Lane guidance (piktogram lorong) */
+#lanebar { display:flex; align-items:center; justify-content:center; gap:5px;
+  margin-top:9px; padding-top:8px; border-top:1px solid rgba(255,255,255,.12); }
+#lanebar.hidden { display:none; }
+.lane { width:22px; height:26px; border-radius:5px; background:rgba(255,255,255,.10);
+  display:flex; align-items:center; justify-content:center; }
+.lane svg { width:16px; height:16px; fill:rgba(255,255,255,.35); }
+.lane.on { background:#fff; }
+.lane.on svg { fill:#202124; }
+.lane.bus { background:rgba(255,255,255,.18); }
+
+/* Bar kemajuan ke maneuver seterusnya */
+#navprog { position:absolute; left:0; right:0; bottom:0; height:4px;
+  background:rgba(255,255,255,.10); }
+#navprogfill { height:100%; width:100%; background:#8ab4f8;
+  transform-origin:left center; transition:transform .35s linear; }
 
 /* Light bar: preview maneuver seterusnya (gaya Waze) */
 #lightbar { display:flex; align-items:center; gap:6px; margin-top:6px;
@@ -188,15 +229,50 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
 #lightbar-next { font-size:12px; opacity:.95; font-weight:600;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
+/* Chip amaran bahaya di hadapan — kiri, selari dengan alat kanan (tidak bertindih) */
+#alertsbar { position:absolute; left:12px; bottom:calc(112px + env(safe-area-inset-bottom, 0px)); z-index:7;
+  display:flex; flex-direction:column; align-items:flex-start; gap:6px;
+  pointer-events:none; max-width:calc(100% - 76px); }
+#alertsbar.hidden { display:none; }
+.alert-chip { display:flex; align-items:center; gap:7px; background:rgba(32,33,36,.94);
+  color:#fff; border-radius:20px; padding:7px 13px; font-size:13px; font-weight:600;
+  box-shadow:var(--shadow-md); animation:chipIn .25s ease-out; }
+.alert-chip .ac-ic { font-size:15px; }
+.alert-chip .ac-dist { font-weight:800; color:#ffd54f; }
+.alert-chip.warn { background:#b3261e; }
+@keyframes chipIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+
+/* Alat peta semasa navigasi */
+#navtools { position:absolute; right:12px; bottom:calc(112px + env(safe-area-inset-bottom, 0px)); z-index:6;
+  display:flex; flex-direction:column; gap:8px; }
+#navtools.hidden { display:none; }
+.nft { width:44px; height:44px; border-radius:50%; background:rgba(32,33,36,.90);
+  color:#fff; border:none; box-shadow:var(--shadow-md); cursor:pointer;
+  display:flex; align-items:center; justify-content:center; font-size:12px;
+  font-weight:800; letter-spacing:.3px; }
+.nft svg { width:22px; height:22px; fill:#fff; }
+.nft:active { transform:scale(.93); }
+.nft.off { background:rgba(255,255,255,.92); color:#202124; }
+.nft.off svg { fill:#202124; }
+
 /* ===== Bar bawah navigasi (satu bar bersatu: laju + ETA + Tamat) ===== */
 #navbottom { position:absolute; left:12px; right:12px; bottom:14px; z-index:7;
-  display:flex; align-items:center; gap:12px;
+  display:flex; align-items:center; gap:10px;
   background:rgba(32,33,36,.92); color:#fff; border-radius:18px;
   padding:10px 12px; box-shadow:var(--shadow-lg); }
 #navbottom.hidden { display:none; }
 
+/* Kluster ETA: mesti boleh mengecut tanpa membalut teks jadi 4 baris */
+.eta-cluster { flex:1 1 auto; min-width:0; overflow:hidden; }
+#navbottom .icon-only { width:38px; height:38px; padding:0; display:flex;
+  align-items:center; justify-content:center; }
+#navbottom .icon-only svg { width:19px; height:19px; fill:#fff; }
+#navbottom #stopnav { padding:10px 12px; font-size:13px; }
+body.navigating #copyright { display:none; }
+
 /* Kluster kelajuan + had laju (kiri) */
-.speed-cluster { display:flex; flex-direction:column; align-items:center; gap:4px; flex:0 0 auto; }
+.speed-cluster { display:flex; flex-direction:column; align-items:center; gap:4px; flex:0 0 auto;
+  position:relative; }
 #speedbox { width:56px; height:56px; border-radius:50%;
   background:rgba(255,255,255,.16); border:2.5px solid #fff;
   display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -205,9 +281,13 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
 #speedval { font-size:24px; font-weight:900; line-height:1; }
 #speedbox .unit { font-size:9px; opacity:.8; margin-top:1px; }
 #speedbox.over { background:#d93025; }
-#limitbox { width:34px; height:34px; border-radius:50%; background:#fff; color:#d93025;
-  border:2.5px solid #d93025; font-weight:900; font-size:14px;
-  display:flex; align-items:center; justify-content:center; }
+/* Plat had laju sebagai lencana kecil di tepi bulatan laju — bukan bulatan
+   kedua di bawahnya, yang memanjangkan bar sehingga ETA terpotong. */
+#limitbox { position:absolute; right:-12px; bottom:-6px;
+  width:30px; height:30px; border-radius:50%; background:#fff; color:#d93025;
+  border:2.5px solid #d93025; font-weight:900; font-size:13px;
+  display:flex; align-items:center; justify-content:center;
+  box-shadow:0 1px 5px rgba(0,0,0,.45); }
 #limitbox.hidden { display:none; }
 #limitbox span { font-weight:900; }
 /* Amaran had laju: bila kelajuan melebihi had, kotak bergetar merah */
@@ -217,8 +297,10 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
 
 /* Kluster ETA (tengah, fleksibel) */
 .eta-cluster { flex:1; min-width:0; }
-#naveta { font-size:19px; font-weight:800; line-height:1.15; }
-#navleft { font-size:14px; font-weight:700; opacity:.95; margin-top:2px; color:#ffd54f; }
+#naveta { font-size:15px; font-weight:800; line-height:1.15; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+#navleft { font-size:13px; font-weight:700; opacity:.95; margin-top:2px; color:#ffd54f;
+  white-space:nowrap; }
 #navremaining { font-size:11px; opacity:.7; margin-top:3px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
@@ -238,13 +320,22 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
 #copyright { position:absolute; bottom:6px; left:50%; transform:translateX(-50%);
   font-size:10px; color:rgba(0,0,0,.4); z-index:4; pointer-events:none;
   text-shadow:0 1px 2px rgba(255,255,255,.6); }
+#routepanel:not(.hidden) ~ #copyright,
+#placecard:not(.hidden) ~ #copyright { display:none; }
 
 /* ===== Modal ===== */
+.modal { position:absolute; inset:0; z-index:20; background:rgba(32,33,36,.38);
+  display:flex; align-items:flex-end; justify-content:center; }
+.modal.hidden { display:none; }
+#catsheet { z-index:30; }
 #addplacemodal, #statsmodal, #voicemodal, #reportmodal { position:absolute; inset:0; z-index:20; background:rgba(32,33,36,.5);
   display:flex; align-items:flex-end; justify-content:center; }
 #addplacemodal.hidden, #statsmodal.hidden, #voicemodal.hidden, #reportmodal.hidden { display:none; }
 .modal-box { background:var(--card); border-radius:20px 20px 0 0; padding:20px; width:100%;
   max-width:480px; box-shadow:var(--shadow-lg); max-height:85vh; overflow-y:auto; }
+/* Pemegang helaian — isyarat visual bahawa ia boleh ditutup dengan ketik di luar */
+.modal-grab { width:38px; height:4px; border-radius:2px; background:var(--border);
+  margin:-6px auto 12px; }
 .modal-title { font-size:18px; font-weight:700; margin-bottom:4px; }
 .modal-sub { font-size:12px; color:var(--ink-2); margin-bottom:12px; }
 .modal-box input, .modal-box select { width:100%; padding:13px; border:1px solid var(--border);
@@ -314,8 +405,131 @@ button.danger { background:var(--danger); color:#fff; border:none; border-radius
 .rnr-item .rnr-hwy { font-size:12px; color:var(--ink-2); background:var(--blue-l); color:var(--blue-d);
   padding:2px 8px; border-radius:10px; font-weight:700; }
 
+/* ===== Kad tempat (bottom sheet) ===== */
+#placecard { position:absolute; left:10px; right:10px; bottom:12px; margin:0 auto;
+  max-width:460px; z-index:12; background:var(--card); border-radius:20px;
+  box-shadow:var(--shadow-lg); padding:0 16px 14px;
+  animation:sheetUp .22s cubic-bezier(.2,.8,.2,1); }
+#placecard.hidden { display:none; }
+@keyframes sheetUp { from { opacity:0; transform:translateY(28px); } to { opacity:1; transform:none; } }
+.pc-grab { display:flex; justify-content:center; padding:10px 0 4px; cursor:grab; touch-action:none; }
+.pc-head { display:flex; align-items:flex-start; gap:12px; }
+.pc-icon { width:42px; height:42px; flex:0 0 auto; border-radius:50%; background:var(--blue-l);
+  display:flex; align-items:center; justify-content:center; font-size:21px; }
+.pc-title-wrap { flex:1; min-width:0; }
+.pc-name { font-size:17px; font-weight:700; line-height:1.25; color:var(--ink);
+  overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.pc-sub { font-size:13px; color:var(--ink-2); margin-top:3px; line-height:1.35; }
+.pc-close { border:none; background:var(--bg); width:32px; height:32px; border-radius:50%;
+  cursor:pointer; color:var(--ink-2); font-size:15px; flex:0 0 auto; }
+.pc-meta { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; }
+.pc-chip { font-size:12px; background:var(--bg); border:1px solid var(--border);
+  border-radius:14px; padding:4px 10px; color:var(--ink-2); }
+.pc-chip b { color:var(--ink); font-weight:700; }
+.pc-actions { display:flex; gap:8px; margin-top:12px; }
+.pc-actions .primary { flex:1.6 1 0; }
+.pc-actions .ghost { flex:1 1 0; padding:15px 8px; font-size:13px; font-weight:600; }
+/* Butang bintang kekal segi empat sama — bukan jalur kosong selebar butang lain */
+#pc-save { flex:0 0 56px; font-size:19px; font-weight:400; padding:15px 0; }
+/* Ruang selamat bawah (home indicator iPhone / gesture bar Android) */
+#placecard { padding-bottom:calc(14px + env(safe-area-inset-bottom, 0px)); }
+#navbottom { padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px)); }
+.pc-actions2 { display:flex; gap:8px; margin-top:8px; }
+.pc-actions2 .ghost { flex:1; padding:11px; font-size:13px; }
+.pc-actions2 .ghost.hidden { display:none; }
+
+/* Bila kad tempat terbuka, alat peta terapung & atribusi MapLibre mesti berundur —
+   kalau tidak ia melimpah ke atas helaian dan menutup butiran tempat. */
+body.cardopen #fab-stack,
+body.cardopen .maplibregl-ctrl-bottom-left,
+body.cardopen .maplibregl-ctrl-bottom-right,
+body:has(#routepanel:not(.hidden):not(.collapsed)) #fab-stack,
+body:has(#routepanel:not(.hidden):not(.collapsed)) .maplibregl-ctrl-bottom-left,
+body:has(#routepanel:not(.hidden):not(.collapsed)) .maplibregl-ctrl-bottom-right {
+  display:none !important;
+}
+
+/* ===== Kategori ===== */
+#cat-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:14px 0; }
+.cat-item { display:flex; flex-direction:column; align-items:center; gap:8px;
+  padding:16px 6px; border-radius:14px; background:var(--card); border:1.5px solid #d8d8de;
+  cursor:pointer; font-size:12.5px; font-weight:600; color:var(--ink); text-align:center;
+  line-height:1.2; transition:border-color .12s, background .12s, transform .12s; }
+.cat-item:active { background:var(--blue-l); border-color:var(--blue); transform:scale(.97); }
+.cat-item .ci { font-size:26px; color:var(--blue); line-height:0; }
+.cat-item .ci svg { width:27px; height:27px; display:block; }
+#cat-close { flex:1; }
+
+/* Helai kategori: tajuk kekal di atas, grid boleh skrol, butang Tutup sentiasa
+   kelihatan di bawah (tidak terpotong pada telefon kecil). */
+#catsheet .modal-box { display:flex; flex-direction:column; max-height:86vh; overflow:hidden; }
+#catsheet #cat-grid { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+#catsheet .modal-actions { flex:0 0 auto; margin-top:10px; }
+#catsheet .modal-actions .ghost { background:var(--card); border:1.5px solid var(--border); }
+
+/* ===== Kad tiba ===== */
+#arrivecard { align-items:center; padding:16px; }
+.ac-box { border-radius:24px; text-align:center; max-width:400px; }
+/* Dua butang separuh lebar — selaras dengan grid statistik di atasnya */
+#arrivecard .modal-actions > * { flex:1 1 0; }
+#arrivecard .modal-actions .ghost { border:1.5px solid var(--border); }
+.ac-emoji { font-size:46px; line-height:1; }
+.ac-title { font-size:22px; font-weight:800; margin-top:8px; }
+.ac-sub { font-size:14px; color:var(--ink-2); margin-top:4px; }
+.ac-stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:16px 0 6px; }
+.ac-stat { background:var(--bg); border-radius:12px; padding:12px 6px; }
+.ac-stat b { display:block; font-size:17px; font-weight:800; color:var(--blue); }
+.ac-stat span { font-size:11px; color:var(--ink-2); }
+
+/* ===== Status sambungan ===== */
+#netbar { position:absolute; top:70px; left:50%; transform:translateX(-50%); z-index:8;
+  background:#b3261e; color:#fff; font-size:12px; font-weight:600;
+  padding:7px 14px; border-radius:20px; box-shadow:var(--shadow-md);
+  white-space:nowrap; }
+#netbar.hidden { display:none; }
+
+/* ===== Hasil carian (kumpulan + ikon) ===== */
+.res-group { font-size:11px; font-weight:800; letter-spacing:.6px; text-transform:uppercase;
+  color:var(--ink-3); padding:10px 16px 4px; background:var(--card); position:sticky; top:0; }
+.res-item { display:flex; align-items:center; gap:10px; }
+.res-item .res-ic { width:30px; height:30px; flex:0 0 auto; border-radius:50%;
+  background:var(--bg); display:flex; align-items:center; justify-content:center; font-size:15px; }
+.res-item .res-body { flex:1; min-width:0; }
+.res-item .res-dist { font-size:12px; color:var(--ink-2); font-weight:600; flex:0 0 auto; }
+.res-item .name { font-weight:600; font-size:15px; color:var(--ink);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.res-item .sub { font-size:12px; color:var(--ink-2); margin-top:1px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.res-item.active { background:var(--blue-l); }
+
+/* Panel laluan: drag & keadaan */
+#routepanel.dragging { transition:none !important; }
+#routepanel { will-change:max-height; }
+
+/* ===== Tema gelap UI (ikut mod malam peta) ===== */
+body.night {
+  --ink:#e8eaed; --ink-2:#9aa0a6; --ink-3:#80868b;
+  --bg:#202124; --card:#2a2b2e; --border:#3c4043; --blue-l:#1f3557; --blue-d:#8ab4f8;
+  --shadow:0 1px 3px rgba(0,0,0,.55), 0 1px 2px rgba(0,0,0,.4);
+  --shadow-md:0 4px 16px rgba(0,0,0,.55);
+  --shadow-lg:0 8px 28px rgba(0,0,0,.65);
+}
+body.night #copyright { color:rgba(255,255,255,.45); text-shadow:0 1px 2px rgba(0,0,0,.6); }
+body.night .modal-box { background:var(--card); }
+body.night #results { border-color:var(--border); }
+body.night #navbanner, body.night #navbottom { background:rgba(15,16,18,.95); }
+
+/* Toast di atas bar navigasi (elak bertindih) */
+#navbottom:not(.hidden) ~ #toast { bottom:calc(140px + env(safe-area-inset-bottom, 0px)); }
+
+/* Semasa memandu: kawalan peta MapLibre (zoom/attribusi) disembunyikan —
+   kita ada kawalan sendiri, dan teks kecil itu mengganggu bar navigasi. */
+body.navigating .maplibregl-ctrl-bottom-left,
+body.navigating .maplibregl-ctrl-bottom-right,
+body.navigating .maplibregl-ctrl-attrib { display:none !important; }
+
 /* Zoom control MapLibre — beri margin supaya tak terpotong */
-.maplibregl-ctrl-bottom-left { margin: 0 0 12px 12px !important; }
+.maplibregl-ctrl-bottom-left { margin: 0 0 44px 12px !important; }
 .maplibregl-ctrl-bottom-right { margin: 0 12px 12px 0 !important; }
 
 .hidden { display:none !important; }

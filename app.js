@@ -66,13 +66,13 @@ const MANEUVER = {
   20: ['Keluar ke kanan', 'right'],
   21: ['Keluar ke kiri', 'left'],
   22: ['Kekal ke hadapan', 'straight'],
-  23: ['Kekal ke kanan', 'right'],
-  24: ['Kekal ke kiri', 'left'],
-  25: ['Bercantum', 'straight'],
+  23: ['Kekal ke kanan', 'keep-right'],
+  24: ['Kekal ke kiri', 'keep-left'],
+  25: ['Bercantum', 'merge'],
   26: ['Masuk bulatan', 'roundabout'],
-  27: ['Keluar bulatan', 'roundabout'],
-  37: ['Bercantum ke kanan', 'right'],
-  38: ['Bercantum ke kiri', 'left'],
+  27: ['Keluar bulatan', 'exit-roundabout'],
+  37: ['Bercantum ke kanan', 'merge'],
+  38: ['Bercantum ke kiri', 'merge'],
 };
 
 // ---- Util ----
@@ -142,10 +142,47 @@ function arrowSVG() {
   </svg>`;
 }
 function maneuverSVG(dir) {
-  const deg = (dir==='left'||dir==='slight-left'||dir==='sharp-left') ? -90
-            : (dir==='right'||dir==='slight-right'||dir==='sharp-right') ? 90
-            : dir==='uturn' ? 180 : 0;
-  return `<svg viewBox="0 0 24 24" style="transform:rotate(${deg}deg)"><path d="M12 4 L20 12 L12 20 L15 12 Z" fill="#fff"/></svg>`;
+  // Bendera untuk ketibaan — bukan anak panah.
+  if (dir === 'arrive') {
+    return '<svg viewBox="0 0 24 24"><path d="M6.4 2.2h2.1v19.6H6.4z"/><path d="M9.3 3.2h9.8L16.7 6.8l2.4 3.6H9.3z"/></svg>';
+  }
+  // Setiap jenis manuver ada BENTUK SENDIRI (bukan satu anak panah diputar).
+  // Ini penting: "kekal ke kiri" dan "belok ke kiri" dahulu kelihatan hampir sama.
+  // Semua laluan direka dalam viewBox 24x24 dan DISAHKAN secara visual.
+  const IC = {
+    straight:
+      '<path d="M12 2.2 18.8 11H15v10.8H9V11H5.2z"/>',
+    'slight-left':
+      '<path d="M12 2.2 18.8 11H15v10.8H9V11H5.2z" transform="rotate(-26 12 12)"/>',
+    'slight-right':
+      '<path d="M12 2.2 18.8 11H15v10.8H9V11H5.2z" transform="rotate(26 12 12)"/>',
+    left:
+      '<path d="M15.2 21.8v-7.3c0-1.7-1.4-3-3-3H7.6v3.4L1.8 9.5 7.6 4.2v3.3H12.2c2.9 0 5.2 2.3 5.2 5.2v9.1z"/>',
+    right:
+      '<path d="M8.8 21.8v-7.3c0-1.7 1.4-3 3-3h4.6v3.4l5.8-5.4-5.8-5.3v3.3H11.8c-2.9 0-5.2 2.3-5.2 5.2v9.1z"/>',
+    'sharp-left':
+      '<path d="M15 21.8V10c0-2.9-1.7-4.4-3.7-4.4-.7 0-1.3.2-1.9.5l2.2 3-6.6 1.6-.3-6.9 2.6 1.7c1-.9 2.4-1.4 3.9-1.4 3.7 0 6.5 2.8 6.5 6.9v10.8z"/>',
+    'sharp-right':
+      '<path d="M9 21.8V10c0-2.9 1.7-4.4 3.7-4.4.7 0 1.3.2 1.9.5l-2.2 3 6.6 1.6.3-6.9-2.6 1.7c-1-.9-2.4-1.4-3.9-1.4-3.7 0-6.5 2.8-6.5 6.9v10.8z"/>',
+    uturn:
+      '<path d="M7 21.8V11c0-4.8 3-7.6 6.4-7.6 3.4 0 6.2 2.8 6.2 7.4v2.8h3.2L17.4 19.4l-5.4-5.8h3.6V11c0-2.3-1.1-3.6-2.2-3.6-1.1 0-2.2 1.3-2.2 3.6v10.8z"/>',
+    roundabout:
+      '<path fill-rule="evenodd" d="M12 4.4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2.9a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 0 1 0-4.2z"/>' +
+      '<path d="M10.7 13.4h2.6v5.2h2.5L12 23.8 8.2 18.6h2.5z"/>',
+    'exit-roundabout':
+      '<path fill-rule="evenodd" d="M9.4 6.6a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6zm0 2.9a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z"/>' +
+      '<path d="M13.6 10.2h3.8V7.4l4.6 4-4.6 4v-2.8h-3.8z"/>',
+    'keep-left':
+      '<path d="M8.9 2 12.6 6.7h-2.1v15.1H7.3V6.7H5.2z"/>' +
+      '<rect x="14.6" y="6.7" width="3.5" height="15.1" rx="1.3" fill="none" stroke="#fff" stroke-width="1.7"/>',
+    'keep-right':
+      '<path d="M15.1 2 11.4 6.7h2.1v15.1h3.2V6.7h2.1z"/>' +
+      '<rect x="5.9" y="6.7" width="3.5" height="15.1" rx="1.3" fill="none" stroke="#fff" stroke-width="1.7"/>',
+    merge:
+      '<path d="M12 2.4 16.6 8.6h-2.7v3.3c0 1.5.7 2.4 1.9 3.3 1.1.8 1.7 2 1.7 3.4v3.5h-2.6v-3.3c0-.9-.4-1.6-1.1-2.1l-1.8-1.2-1.8 1.2c-.7.5-1.1 1.2-1.1 2.1v3.3H6.5v-3.5c0-1.4.6-2.6 1.7-3.4 1.2-.9 1.9-1.8 1.9-3.3V8.6H7.4z"/>',
+  };
+  const body = IC[dir] || IC.straight;
+  return '<svg viewBox="0 0 24 24">' + body + '</svg>';
 }
 
 // ---- Inisialisasi peta ----
@@ -167,6 +204,13 @@ function initMap() {
     fadeDuration: 250, // fade halus tile
     maxTileCount: 512, // cache lebih banyak tile (default 256) -> kurang re-fetch semasa kamera bergerak
     maxPitch: 60,
+    // Gestur mudah alih: dua jari untuk putar, TIDAK seret-satu-jari-tilt
+    // (elak peta senget tidak sengaja semasa skrol dengan ibu jari).
+    touchPitch: false,
+    dragRotate: true,
+    pitchWithRotate: true,
+    // Garisan laluan anti-alias: lengkung licin, bukan tangga piksel.
+    canvasContextAttributes: { antialias: true },
   });
   S.map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'bottom-left');
 
@@ -183,10 +227,43 @@ function initMap() {
     addRouteLayers();
   });
 
+  // Jaring keselamatan: bila peta tenang, pastikan lapisan laluan wujud.
+  // (Perubahan style / pemulihan selepas rangkaian perlahan boleh
+  // meninggalkan peta tanpa sumber 'route'.)
+  S.map.on('idle', () => {
+    if (!S.map.isStyleLoaded() || S.map.getSource('route')) return;
+    try { addRouteLayers(); } catch (e) {}
+  });
+
+  // Ketik peta: buka kad tempat (gaya Google Maps), bukan terus pandu.
   S.map.on('click', e => {
     if (S.navigating) return;
+    if (window.HT && HT.tap) { HT.tap(e.lngLat.lng, e.lngLat.lat); return; }
     setDestination(e.lngLat.lng, e.lngLat.lat, 'Titik dipilih');
   });
+
+  // Tekan lama (550ms) = letak pin tanpa pandu — sama seperti Maps.
+  let pressTimer = null, pressStart = null;
+  const cancelPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } pressStart = null; };
+  S.map.on('touchstart', e => {
+    if (S.navigating || !e.lngLat) return;
+    pressStart = { x: e.point.x, y: e.point.y, lng: e.lngLat.lng, lat: e.lngLat.lat };
+    cancelPress();
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      if (!pressStart) return;
+      if (navigator.vibrate) navigator.vibrate(15);
+      if (window.HT && HT.longPress) HT.longPress(pressStart.lng, pressStart.lat);
+    }, 550);
+  });
+  S.map.on('touchmove', e => {
+    if (!pressStart) return;
+    // gerak > 12px = ini seret peta, bukan tekan lama
+    if (Math.hypot(e.point.x - pressStart.x, e.point.y - pressStart.y) > 12) cancelPress();
+  });
+  S.map.on('touchend', cancelPress);
+  S.map.on('touchcancel', cancelPress);
+  S.map.on('dragstart', cancelPress);
 
   // Waze-style follow: bila pengguna seret peta, berhenti ikut;
   // selepas 5 saat tanpa interaksi semasa navigasi, kembali ikut anak panah.
@@ -222,32 +299,49 @@ function emptyLine() {
 // setStyle() buang SEMUA source/layer yang sedia ada.
 function addRouteLayers() {
   // buang layer lama jika ada (untuk elak konflik id)
-  ['route-line','route-casing','route-travelled','route-travelled-casing'].forEach(id => {
+  ['route-line','route-casing','route-travelled','route-travelled-casing','route-traffic',
+   'traffic-layer','building-3d-custom'].forEach(id => {
     if (S.map.getLayer(id)) S.map.removeLayer(id);
   });
-  if (S.map.getSource('route')) S.map.removeSource('route');
-  if (S.map.getSource('route-travelled')) S.map.removeSource('route-travelled');
+  ['route','route-travelled','route-traffic'].forEach(id => {
+    if (S.map.getSource(id)) S.map.removeSource(id);
+  });
+
+  // Bulatan ketepatan GPS (ketepatan mendatar) — paling bawah, di bawah laluan.
+  if (!S.map.getSource('accuracy')) {
+    S.map.addSource('accuracy', { type:'geojson', data: emptyLine() });
+    S.map.addLayer({ id:'accuracy', type:'fill', source:'accuracy',
+      paint:{ 'fill-color':'#1a73e8', 'fill-opacity':0.10 } });
+    S.map.addLayer({ id:'accuracy-line', type:'line', source:'accuracy',
+      paint:{ 'line-color':'#1a73e8', 'line-opacity':0.30, 'line-width':1 } });
+  }
 
   const lineData = (S.route) ? { type:'FeatureCollection', features:[{ type:'Feature',
     geometry:{ type:'LineString', coordinates: S.route.shape }, properties:{} }] } : emptyLine();
   S.map.addSource('route', { type:'geojson', data: lineData });
   S.map.addSource('route-travelled', { type:'geojson', data: emptyLine() });
-
-  // Laluan dah dilalui (kelabu) — di bawah
-  S.map.addLayer({ id:'route-travelled-casing', type:'line', source:'route-travelled',
-    layout:{'line-join':'round','line-cap':'round'},
-    paint:{'line-color':'#ffffff','line-width':11} });
-  S.map.addLayer({ id:'route-travelled', type:'line', source:'route-travelled',
-    layout:{'line-join':'round','line-cap':'round'},
-    paint:{'line-color':'#b8b3c4','line-width':7} });
-
-  // Baki laluan (ungu) — atas
+  // Trafik: segmen berwarna (hijau/kuning/merah) di ATAS garisan laluan asas.
+  S.map.addSource('route-traffic', { type:'geojson', data: S._routeTrafficData || emptyLine() });
+  // Baki laluan (ungu) — asas
   S.map.addLayer({ id:'route-casing', type:'line', source:'route',
     layout:{'line-join':'round','line-cap':'round'},
     paint:{'line-color':'#ffffff','line-width':11} });
   S.map.addLayer({ id:'route-line', type:'line', source:'route',
     layout:{'line-join':'round','line-cap':'round'},
     paint:{'line-color':'#713cc7','line-width':7} });
+  // Warna trafik pada laluan (Waze): hanya segmen yang ada data trafik.
+  S.map.addLayer({ id:'route-traffic', type:'line', source:'route-traffic',
+    layout:{'line-join':'round','line-cap':'round'},
+    paint:{ 'line-color':['coalesce', ['get','c'], '#713cc7'], 'line-width':7,
+            'line-opacity':0.95 } });
+
+  // Laluan dah dilalui (kelabu) — ATAS trafik, supaya bahagian lepas tidak berwarna.
+  S.map.addLayer({ id:'route-travelled-casing', type:'line', source:'route-travelled',
+    layout:{'line-join':'round','line-cap':'round'},
+    paint:{'line-color':'#ffffff','line-width':11} });
+  S.map.addLayer({ id:'route-travelled', type:'line', source:'route-travelled',
+    layout:{'line-join':'round','line-cap':'round'},
+    paint:{'line-color':'#b8b3c4','line-width':7} });
 
   // Sumber trafik (bulatan warna) — tambah semula selepas style berubah
   if (!S.map.getSource('traffic')) {
@@ -263,26 +357,29 @@ function addRouteLayers() {
 }
 
 // ---- Mod malam ----
-function toggleDark() {
+function toggleDark(manual) {
   S.darkMode = !S.darkMode;
+  if (manual === true) {
+    // Pilihan manual: hentikan auto day/night daripada menimpanya kemudian.
+    S._darkManual = true;
+    localStorage.setItem('halaTuju.darkManual', '1');
+  }
   localStorage.setItem('halaTuju.dark', S.darkMode ? '1' : '0');
+  document.body.classList.toggle('night', S.darkMode);
   const style = mapStyleURL();
-  // setStyle buang semua source/layer. Guna callback diffs untuk pasti
-  // style betul-betul siap sebelum tambah semula lapisan laluan.
-  const onStyleLoaded = () => {
-    // tunggu sehingga style sebenar siap (idle) — lebih andal dari 'style.load'
+  // setStyle() buang SEMUA source/layer. 'style.load' ialah satu-satunya
+  // peristiwa yang DIJAMIN selepas style baharu siap dipasang. Versi lama
+  // bergantung pada isStyleLoaded() + 'idle' — 'idle' tidak semestinya tiba
+  // (tile sentiasa mengejar), jadi lapisan laluan hilang selepas tukar mod.
+  S.map.setStyle(style, { diff: false });
+  S.map.once('style.load', () => {
     addRouteLayers();
     addBuilding3DLayer();
-  };
-  S.map.setStyle(style, { diff: false });
-  S.map.once('styledata', () => {
-    // styledata fire bila style baru mula dimuat; tunggu idle untuk lapisan penuh
-    if (S.map.isStyleLoaded()) {
-      onStyleLoaded();
-    } else {
-      S.map.once('idle', onStyleLoaded);
-    }
   });
+  // Jaring keselamatan kalau 'style.load' terlepas.
+  setTimeout(() => {
+    if (S.map && S.map.isStyleLoaded() && !S.map.getSource('route')) addRouteLayers();
+  }, 2000);
 }
 
 // ---- Bangunan 3D (dramatik semasa navigasi) ----
@@ -355,6 +452,8 @@ function onPosition(pos) {
   if (simTimer) return;
   const c = pos.coords;
   S.userPos = [c.longitude, c.latitude];
+  S.accuracy = (c.accuracy != null && isFinite(c.accuracy)) ? c.accuracy : null;
+  updateAccuracyCircle();
   // Reset kelajuan bila GPS tak beri speed (elak tunjuk nilai lama semasa GPS hilang)
   if (c.speed == null) {
     S.speed = 0;
@@ -381,7 +480,32 @@ function onPosition(pos) {
   }
 }
 
-// ---- Trafik crowd-source (hantar lokasi anonim + papar) ----
+// Bulatan ketepatan GPS (radius mendatar) — menunjukkan betapa "yakin" GPS.
+// Muncul hanya bila ketepatan sederhana (8–2000 m). Lebih 2000 m = buang.
+function circlePolygon(center, radiusM, steps = 48) {
+  const [lng, lat] = center;
+  const dLat = radiusM / 110540;
+  const dLng = radiusM / (111320 * Math.cos(lat * Math.PI / 180) || 1);
+  const coords = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * 2 * Math.PI;
+    coords.push([lng + Math.cos(a) * dLng, lat + Math.sin(a) * dLat]);
+  }
+  return coords;
+}
+function updateAccuracyCircle() {
+  if (!S.map) return;
+  const src = S.map.getSource('accuracy');
+  if (!src) return;
+  if (!S.userPos || !S.accuracy || S.accuracy < 8 || S.accuracy > 2000) {
+    src.setData(emptyLine());
+    return;
+  }
+  src.setData({ type:'FeatureCollection', features:[{ type:'Feature',
+    geometry:{ type:'Polygon', coordinates:[circlePolygon(S.userPos, S.accuracy)] },
+    properties:{} }] });
+}
+
 const TRAFFIC_ENDPOINT = 'https://halatuju-traffic.the-emotoy.workers.dev';
 let lastTrafficReport = 0;
 
@@ -418,14 +542,101 @@ function fetchTraffic() {
 function drawTraffic(segments) {
   // Simpan untuk rujukan (mungkin guna kemudian)
   S.trafficSegments = segments;
-  // sumber 'traffic' sudah ditambah dalam addRouteLayers()
-  if (!S.map.getSource('traffic')) return;
-  const features = segments.map(s => ({
-    type: 'Feature',
-    geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
-    properties: { color: s.level === 'red' ? '#e53935' : s.level === 'yellow' ? '#f9a825' : '#43a047' },
-  }));
-  S.map.getSource('traffic').setData({ type: 'FeatureCollection', features });
+  // Sumber 'traffic' ditambah oleh addRouteLayers(). Kalau style sedang
+  // bertukar, sumber itu mungkin belum ada — tetap kira warna laluan supaya
+  // ia muncul sebaik lapisan siap (jangan buang data hanya kerana source tiada).
+  const src = S.map && S.map.getSource('traffic');
+  if (src) {
+    const features = segments.map(s => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
+      properties: { color: s.level === 'red' ? '#e53935' : s.level === 'yellow' ? '#f9a825' : '#43a047' },
+    }));
+    src.setData({ type: 'FeatureCollection', features });
+  }
+  buildRouteTraffic();
+}
+
+// =====================================================================
+// TRAFIK PADA LALUAN (gaya Waze)
+// Data crowd-source datang dalam grid ~1 km (lajur worker: ROUND(lat*100)).
+// Untuk setiap titik laluan kita ambil tahap trafik titik terdekat (<1.2 km),
+// kemudian gabungkan titik berturutan yang sama warna jadi satu LineString.
+// Hanya "kuning" & "merah" dilukis: bahagian lancar kekal ungu (kurang bising
+// secara visual, sama seperti Google Maps yang hanya tonjolkan kesesakan).
+// =====================================================================
+const TRAFFIC_LEVEL_COLOR = { yellow: '#f9a825', red: '#e53935', green: null };
+
+function buildRouteTraffic() {
+  const src = S.map && S.map.getSource('route-traffic');
+  const shape = S.route && S.route.shape;
+  const segs = S.trafficSegments || [];
+  const feats = [];
+  S._trafficSummary = { redM: 0, yellowM: 0, worst: null };
+
+  if (shape && shape.length >= 2 && segs.length) {
+    const G = 0.02; // bucket ~2 km
+    const grid = new Map();
+    for (const s of segs) {
+      const k = Math.floor(s.lat / G) + ',' + Math.floor(s.lng / G);
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(s);
+    }
+    const nearest = (pt) => {
+      const gx = Math.floor(pt[1] / G), gy = Math.floor(pt[0] / G);
+      let best = null, bd = Infinity;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const arr = grid.get((gx + dx) + ',' + (gy + dy));
+          if (!arr) continue;
+          for (const s of arr) {
+            const d = haversine(pt[1], pt[0], s.lat, s.lng);
+            if (d < bd) { bd = d; best = s; }
+          }
+        }
+      }
+      return (best && bd < 1200) ? best : null;
+    };
+
+    let run = null;
+    let runLen = 0;
+    const flush = () => {
+      if (run && run.coords.length >= 2) {
+        feats.push({ type: 'Feature',
+          geometry: { type: 'LineString', coordinates: run.coords },
+          properties: { c: run.color, lvl: run.level } });
+        if (run.level === 'red') S._trafficSummary.redM += runLen;
+        else if (run.level === 'yellow') S._trafficSummary.yellowM += runLen;
+        const order = { green: 0, yellow: 1, red: 2 };
+        if (!S._trafficSummary.worst || order[run.level] > order[S._trafficSummary.worst]) {
+          S._trafficSummary.worst = run.level;
+        }
+      }
+      run = null; runLen = 0;
+    };
+
+    for (let i = 0; i < shape.length; i++) {
+      const near = nearest(shape[i]);
+      const col = near ? TRAFFIC_LEVEL_COLOR[near.level] : null;
+      if (!col) {
+        if (run) { run.coords.push(shape[i]); flush(); }
+        continue;
+      }
+      if (run && run.color === col) {
+        run.coords.push(shape[i]);
+        runLen += segDist(shape[i - 1], shape[i]);
+      } else {
+        if (run) { run.coords.push(shape[i]); flush(); }
+        run = { color: col, level: near.level, coords: [shape[i]] };
+        runLen = 0;
+      }
+    }
+    if (run) { run.coords.push(shape[shape.length - 1]); flush(); }
+  }
+
+  S._routeTrafficData = { type: 'FeatureCollection', features: feats };
+  if (src) src.setData(S._routeTrafficData);
+  if (window.HT && HT.onTraffic) HT.onTraffic(S._trafficSummary);
 }
 
 // ---- Lapor insiden (kemalangan/jam/bahaya/polis) ----
@@ -461,7 +672,9 @@ function fetchIncidents() {
   const url = `${TRAFFIC_ENDPOINT}/incidents?minLat=${lat-d}&maxLat=${lat+d}&minLng=${lng-d}&maxLng=${lng+d}`;
   fetch(url).then(r => r.json()).then(data => {
     if (!data.ok) return;
-    drawIncidents(data.incidents || []);
+    S.incidents = data.incidents || [];
+    drawIncidents(S.incidents);
+    if (window.HT && HT.onIncidents) HT.onIncidents(S.incidents);
   }).catch(() => {});
 }
 
@@ -489,7 +702,10 @@ function setupSearch() {
     clear.style.display = q.value ? 'block' : 'none';
     clearTimeout(searchTimer);
     if (q.value.trim().length < 3) { res.classList.remove('show'); return; }
-    searchTimer = setTimeout(() => search(q.value.trim()), 450);
+    searchTimer = setTimeout(() => {
+      if (window.HT && HT.search) HT.search(q.value.trim());
+      else search(q.value.trim());
+    }, 300);
   });
   clear.addEventListener('click', () => {
     q.value=''; clear.style.display='none'; res.classList.remove('show');
@@ -895,7 +1111,10 @@ function setupVoiceSearch() {
     const text = event.results[0][0].transcript;
     $('q').value = text;
     $('clear').style.display = 'block';
-    if (text.trim().length >= 2) search(text.trim());
+    if (text.trim().length >= 2) {
+      if (window.HT && HT.search) HT.search(text.trim());
+      else search(text.trim());
+    }
     mic.classList.remove('recording');
   };
   recognition.onerror = () => {
@@ -1145,6 +1364,7 @@ function setupAddPlace() {
 // ---- Tetapkan destinasi ----
 function setDestination(lng, lat, name) {
   S.dest = { lng, lat, name };
+  if (window.HT && HT.hideCard) HT.hideCard();
   if (S.destinationMarker) S.destinationMarker.remove();
   S.destinationMarker = new maplibregl.Marker({ color:'#e53935' })
     .setLngLat([lng, lat]).addTo(S.map);
@@ -1275,6 +1495,9 @@ function parseOsrmTrip(r) {
         exitNumber: null,
         toward: m.exit ? String(m.exit) : null,
         postInstr: '',
+        // Panduan lorong (lane guidance): OSRM pulangkan 'lanes' pada persimpangan
+        // pertama langkah bila data jalan tersedia. Tiada data = null (UI sembunyi).
+        lanes: (st.intersections && st.intersections[0] && st.intersections[0].lanes) || null,
       });
       cursor = bi;
     });
@@ -1366,6 +1589,8 @@ async function fetchRoute(from, to) {
     S._maxShapeIdx = null;
     S._lastBoundF = null;
     drawRoute(S.route);
+    // Warna trafik pada laluan baharu (data crowd-source sedia ada).
+    buildRouteTraffic();
     // Semasa navigasi (reroute), JANGAN buka panel laluan / zoom keluar —
     // gerak kerja Waze/Maps: reroute senyap di latar, paparan kekal pada anak panah.
     if (S.navigating) {
@@ -1378,6 +1603,7 @@ async function fetchRoute(from, to) {
     } else {
       showRouteSummary();
       showAlternates();
+      if (window.HT && HT.onRoute) HT.onRoute(S.route, S.allRoutes);
     }
   } catch(e) {
     telLog('route_fail', (e && e.message) || 'fetchRoute gagal');
@@ -1400,6 +1626,8 @@ function parseTrip(trip) {
     exitNumber: m.sign && m.sign.exit_branch_elements ? m.sign.exit_branch_elements[0].text : null,
     toward: m.sign && m.sign.exit_toward_elements ? m.sign.exit_toward_elements.map(e => e.text).join('/') : null,
     postInstr: m.verbal_post_transition_instruction || '',
+    // Valhalla tidak menyertakan data lorong dalam respons standard.
+    lanes: null,
   }));
   return {
     shape, steps,
@@ -1613,7 +1841,10 @@ document.addEventListener('click', function unlock() {
 //    Tiada jumpTo mendadak -> tiada lompatan zoom semasa memandu.
 
 // 2) Auto day/night ikut waktu (19:00-07:00 gelap)
+//    Hormati pilihan MANUAL pengguna: kalau dia tekan butang malam/siang sendiri,
+//    auto tidak lagi campur tangan (dulu auto menolak pilihan pengguna setiap 60s).
 function autoDayNight() {
+  if (S._darkManual) return;
   const h = new Date().getHours();
   const wantDark = (h >= 19 || h < 7);
   if (S._autoDarkApplied === wantDark) return;
@@ -1727,8 +1958,11 @@ function startNavigation() {
   prefetchStart();
   if (!S.route || !S.steps.length) return;
   S.navigating = true;
+  document.body.classList.add('navigating');
   $('routepanel').classList.add('hidden');
   $('navbanner').classList.remove('hidden');
+  $('navtools').classList.remove('hidden');
+  $('placecard').classList.add('hidden');
   $('searchbar').classList.add('hidden');
   $('fab-stack').classList.add('hidden');
   $('quickmenu').classList.add('hidden');
@@ -1737,7 +1971,7 @@ function startNavigation() {
   $('limitbox').classList.remove('hidden');
   followMode = true;
   // Kamera: zoom ikut kelajuan (bukan 17 tetap), lalu pastikan gelung pursuit (60fps) hidup
-  S.map.jumpTo({ zoom: zoomForSpeed(S.speed), pitch: 45, padding: { top: Math.round(window.innerHeight * 0.52), bottom: Math.round(window.innerHeight * 0.08), left: 60, right: 80 } });
+  S.map.jumpTo({ zoom: zoomForSpeed(S.speed), pitch: (S.pitch3d === false ? 0 : 45), padding: { top: Math.round(window.innerHeight * 0.52), bottom: Math.round(window.innerHeight * 0.08), left: 60, right: 80 } });
   arrowZoom = zoomForSpeed(S.speed);
   camState = null;  // reset kamera damped untuk trip baharu
   if (arrowCur && !arrowRafOn) { arrowRafOn = true; requestAnimationFrame(arrowFrame); }
@@ -1760,10 +1994,13 @@ function startNavigation() {
 function stopNavigation() {
   prefetchStop();
   S.navigating = false;
+  document.body.classList.remove('navigating');
   keepScreenOn(false); // lepas skrin pulih normal
   stopBackgroundAudio(); // henti audio latar
   stopTripRecording(); // simpan jejak GPX
   $('navbanner').classList.add('hidden');
+  $('navtools').classList.add('hidden');
+  $('alertsbar').classList.add('hidden');
   $('searchbar').classList.remove('hidden');
   $('fab-stack').classList.remove('hidden');
   $('navbottom').classList.add('hidden');
@@ -1778,6 +2015,96 @@ function stopNavigation() {
   renderStops();
   speak('');
   toast('Pandu arah ditamatkan');
+}
+
+// ===== Ketibaan: ringkasan perjalanan (gaya Waze "You have arrived") =====
+function arriveAtDestination() {
+  if (S._arrived || !S.navigating) return;
+  S._arrived = true;
+  telLog('arrive', 'tiba di destinasi');
+  if (navigator.vibrate) navigator.vibrate([40, 80, 40]);
+  speak('Anda telah tiba di destinasi');
+  const started = (tripRecorder && tripRecorder.started) || null;
+  const durSec = started
+    ? Math.max(1, Math.round((Date.now() - started) / 1000))
+    : (S.route ? Math.round(S.route.duration) : 0);
+  const distM = S.route ? S.route.distance : 0;
+  const summary = {
+    name: (S.dest && S.dest.name) || 'Destinasi',
+    distM,
+    durSec,
+    avgKmh: durSec > 0 ? (distM / durSec) * 3.6 : 0,
+    arrival: new Date(),
+  };
+  S._lastTripSummary = summary;
+  if (window.HT && HT.arrive) { HT.arrive(summary); return; }
+  // Sandaran: tiada UI kad (ui.js tidak dimuat)
+  toast('🎉 Anda telah tiba!', 5000);
+  setTimeout(() => { if (S.navigating && S._arrived) stopNavigation(); }, 4000);
+}
+
+// ===== Amaran bahaya DI HADAPAN (polis / kemalangan / kamera) =====
+const HAZARD_LABEL = { accident: 'Kemalangan', jam: 'Jam', hazard: 'Bahaya', police: 'Polis' };
+const HAZARD_ICON  = { accident: '💥', jam: '🚗', hazard: '⚠️', police: '🚔' };
+
+// Cari insiden/kamera yang betul-betul berada di atas laluan dalam jarak maxM
+// di hadapan. Bukan sekadar radius dari pengguna: titik mesti hampir (<80 m)
+// dengan garisan laluan DAN di hadapan progres semasa — jika tidak, Waze akan
+// menjerit "polis di hadapan" untuk kereta polis di jalan sebelah.
+function hazardsAhead(maxM) {
+  const shape = S.route && S.route.shape;
+  if (!shape || !S.userPos || shape.length < 2) return [];
+  const cur = Math.max(0, Math.floor(S._maxShapeIdx || 0));
+  const hi = Math.min(shape.length - 1, cur + 300); // ~1.5-3 km ikut ketumpatan titik
+  const out = [];
+
+  const consider = (id, icon, label, lat, lng, warn) => {
+    // Pra-tapis murah: kalau lurus pun dah jauh, tak perlu imbas laluan.
+    if (haversine(S.userPos[1], S.userPos[0], lat, lng) > maxM * 1.5) return;
+    let best = -1, bd = Infinity;
+    for (let i = cur; i <= hi; i++) {
+      const d = haversine(lat, lng, shape[i][1], shape[i][0]);
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best < 0 || bd > 80) return;
+    const along = distanceAlong(shape, cur, best);
+    if (along <= 5 || along > maxM) return;
+    out.push({ id, icon, label, along, lat, lng, warn: !!warn });
+  };
+
+  for (const inc of (S.incidents || [])) {
+    if (inc.lat == null || inc.lng == null) continue;
+    const id = 'inc:' + (inc.ts || 0) + ':' + inc.lat.toFixed(4) + ',' + inc.lng.toFixed(4);
+    consider(id, HAZARD_ICON[inc.type] || '⚠️', HAZARD_LABEL[inc.type] || 'Bahaya',
+      inc.lat, inc.lng, inc.type === 'police' || inc.type === 'accident');
+  }
+  for (const cam of (S.speedCameras || [])) {
+    if (!cam || cam[0] == null) continue;
+    consider('cam:' + cam[0].toFixed(4) + ',' + cam[1].toFixed(4),
+      '📸', 'Kamera had laju', cam[0], cam[1], true);
+  }
+  out.sort((a, b) => a.along - b.along);
+  return out;
+}
+
+function updateHazardAlerts() {
+  if (!S.navigating) return;
+  const now = Date.now();
+  if (now - (S._lastHazardAt || 0) < 1500) return;
+  S._lastHazardAt = now;
+  const list = hazardsAhead(1200);
+  S._hazardList = list;
+  if (window.HT && HT.alerts) HT.alerts(list);
+  const nearest = list[0];
+  if (!nearest) return;
+  S._hazardSaid = S._hazardSaid || {};
+  if (now - (S._hazardSaid[nearest.id] || 0) < 600000) return; // ulang hanya selepas 10 min
+  S._hazardSaid[nearest.id] = now;
+  const d = nearest.along >= 1000
+    ? (nearest.along / 1000).toFixed(1) + ' kilometer'
+    : Math.round(nearest.along / 50) * 50 + ' meter';
+  speak(nearest.label + ' di hadapan dalam ' + d);
+  if (navigator.vibrate) navigator.vibrate(30);
 }
 
 // Map matching ringan: jarak minimum dari GPS ke mana-mana titik laluan
@@ -1816,9 +2143,8 @@ function updateNavigation() {
   // Kekal monotonic: posisi sepanjang laluan hanya boleh naik (ke hadapan).
   // GPS drift ke belakang (biasa di simpang rapat / berhenti) TIDAK boleh
   // undurkan progres — ini elak TTS "pusing2" (keliru terus vs patah balik).
-  if (S._maxShapeIdx == null || curIdx > S._maxShapeIdx) {
-    S._maxShapeIdx = curIdx;
-  }
+  if (S._maxShapeIdx == null) S._maxShapeIdx = curIdx;
+  else if (curIdx > S._maxShapeIdx) S._maxShapeIdx = Math.min(curIdx, S._maxShapeIdx + 40);
   // Clamp: progres tak boleh melebihi hujung laluan (elak undefined selepas reroute)
   curIdx = Math.floor(Math.min(S._maxShapeIdx, shape.length - 1)); // floor: _maxShapeIdx kini boleh pecahan (sempadan licin)
 
@@ -1870,14 +2196,7 @@ function updateNavigation() {
   }
   if (!next) {
     // ArrivalListener (Navigation SDK): beritahu sekali, tamatkan pandu arah auto
-    if (!S._arrived) {
-      S._arrived = true;
-      telLog('arrive', 'tiba di destinasi');
-      speak('Anda telah tiba di destinasi');
-      toast('🎉 Anda telah tiba!', 5000);
-      // auto-tamat selepas 4 saat (macam Waze yang clear destinations bila tiba)
-      setTimeout(() => { if (S.navigating && S._arrived) stopNavigation(); }, 4000);
-    }
+    arriveAtDestination();
     $('navinstruction').textContent = 'Anda telah tiba di destinasi';
     $('navdistance').textContent = '—';
     $('navmaneuver').innerHTML = maneuverSVG('arrive');
@@ -1890,16 +2209,36 @@ function updateNavigation() {
   S.stepIdx = nextStepNum;
   const distToManeuver = distanceAlong(shape, curIdx, next.beginIndex);
 
-  // Panduan susur: "Susur E9" + arah papan tanda
-  const exitInfo = next.exitNumber
-    ? ('Susur ' + next.exitNumber + (next.toward ? ' · ' + next.toward : ''))
-    : (next.toward || '');
+  // (Papan tanda susur dipaparkan sebagai chip berasingan di bawah — exitInfo
+  //  tidak lagi dicantum ke baris jarak supaya teks tidak berdesak.)
 
   $('navinstruction').textContent = next.text;
-  $('navdistance').textContent = fmtDist(distToManeuver)
-    + (next.name ? ' · ' + next.name : '')
-    + (exitInfo ? ' · ' + exitInfo : '');
+  // Jarak ialah maklumat PALING kritikal semasa memandu -> jadikan BESAR.
+  // Nama jalan kecil di sebelah supaya tak mengalahkan jarak.
+  $('navdistance').innerHTML =
+    '<span class="nd-big">' + fmtDist(distToManeuver) + '</span>' +
+    (next.name ? '<span class="nd-name">' + escapeHtml(next.name) + '</span>' : '');
   $('navmaneuver').innerHTML = maneuverSVG(next.dir);
+
+  // Papan tanda susur / arah (gaya Waze): hanya bila data ada.
+  const signEl = $('navsign');
+  if (signEl) {
+    if (next.exitNumber || next.toward) {
+      signEl.innerHTML =
+        (next.exitNumber ? `<span class="ns-shield">${escapeHtml(String(next.exitNumber))}</span>` : '') +
+        (next.toward ? `<span class="ns-toward">${escapeHtml(next.toward)}</span>` : '');
+      signEl.classList.remove('hidden');
+    } else {
+      signEl.classList.add('hidden');
+    }
+  }
+
+  // Bar kemajuan ke maneuver: penuh bila simpang hampir (400 m -> 0 m).
+  const progFill = $('navprogfill');
+  if (progFill) {
+    const p = Math.max(0, Math.min(1, 1 - distToManeuver / 400));
+    progFill.style.transform = 'scaleX(' + p.toFixed(3) + ')';
+  }
 
   // Light bar (gaya Waze): preview maneuver seterusnya dalam banner
   const nextNext = S.steps[nextStepNum + 1];
@@ -1909,6 +2248,11 @@ function updateNavigation() {
     lb.classList.remove('hidden');
   } else {
     lb.classList.add('hidden');
+  }
+
+  // Panduan lorong (lane guidance) + isyarat tambahan — dikendalikan ui.js.
+  if (window.HT && HT.guidance) {
+    HT.guidance(next, { dist: distToManeuver, next: nextNext, curIdx: curIdx, shape: shape });
   }
   // navremaining kini bebas — guna untuk baki jarak
   $('navremaining').textContent = 'Baki ' + fmtDist(Math.max(0, S.route.distance - distanceAlong(shape, 0, curIdx)));
@@ -1961,17 +2305,18 @@ function updateNavigation() {
 
   // ArrivalListener: step terakhir ialah "tiba" + kita dah sampai (< 30m) → trigger
   if (next.type === 4 || next.text === 'Anda telah tiba' || next.dir === 'arrive') {
-    if (distToManeuver <= 30 && !S._arrived) {
-      S._arrived = true;
-      telLog('arrive', 'tiba di destinasi');
-      speak('Anda telah tiba di destinasi');
-      toast('🎉 Anda telah tiba!', 5000);
-      setTimeout(() => { if (S.navigating && S._arrived) stopNavigation(); }, 4000);
-    }
+    if (distToManeuver <= 30) arriveAtDestination();
   }
 
   const remaining = S.route.distance - distanceAlong(shape, 0, curIdx);
   $('naveta').textContent = etaText(remaining, curIdx);
+  // Baki masa dalam bar (navleft) — dikira semula setiap tik supaya pengguna
+  // nampak "8 min" berubah, bukan hanya jam ketibaan.
+  const remSec = remainingTimeSec(curIdx);
+  $('navleft').textContent = remSec > 0 ? fmtTime(remSec) : '';
+
+  // Amaran bahaya di hadapan (polis / kemalangan / kamera)
+  updateHazardAlerts();
 
   // Bearing = arah jalan SEMASA (titik shape sekarang → titik seterusnya),
   // bukan arah ke simpang. Ini elak peta "berpusing" menghala simpang
@@ -2064,10 +2409,11 @@ function remainingTimeSec(curIdx) {
 
 function etaText(remainingM, curIdx) {
   const sec = remainingTimeSec(curIdx);
-  if (!(sec > 0)) return 'Tiba —';
+  if (!(sec > 0)) return '—';
   const arr = new Date(Date.now() + sec * 1000);
-  const mins = Math.round(sec / 60);
-  return 'Tiba ' + formatTimeBM(arr) + (mins > 0 ? ' · ' + mins + ' min' : '');
+  // Hanya jam ketibaan — "Tiba" & tempoh baki ada di tempat lain, dan ruang
+  // dalam bar sempit pada telefon 390px (teks panjang akan terpotong "3:2…").
+  return formatTimeBM(arr);
 }
 
 // =====================================================================
@@ -2373,8 +2719,15 @@ function arrowFrame(now) {
     const dtLate = Math.min(0.1, (now - (arrowFrame._lt || now)) / 1000) || 0.016;
     arrowFrame._lt = now;
     const decay = Math.exp(-over / 1200);                 // 1.2s: halaju susut ~50%
-    arrowRendered = [ arrowRendered[0] + (arrowVel[0] * dtLate) * decay,
+    const nextPos = [ arrowRendered[0] + (arrowVel[0] * dtLate) * decay,
                       arrowRendered[1] + (arrowVel[1] * dtLate) * decay ];
+    // Had 150 m dari fix GPS terakhir. Tanpa had ini, satu tick yang
+    // melompat (GPS glitch / halaju tidak stabil) boleh "menembak" anak panah
+    // ke hujung laluan — dan kerana progres bersifat monotonik, navigasi
+    // sepanjang trip akan tersasar serta-merta.
+    if (haversine(arrowCur.pos[1], arrowCur.pos[0], nextPos[1], nextPos[0]) <= 150) {
+      arrowRendered = nextPos;
+    }
   } else {
     arrowFrame._lt = now;
     const vx = (arrowCur.pos[0] - arrowPrev.pos[0]) / (span / 1000);
@@ -2409,7 +2762,7 @@ function arrowFrame(now) {
       camState.lat += (arrowRendered[1] - camState.lat) * kc;
       // Guna ROAD bearing (S.roadBearing) — arah jalan, bukan heading kereta.
       // Ini sama dengan apa followBearing lama guna, tapi sekarang SATU sistem sahaja.
-      const targetBearing = (S.roadBearing != null) ? S.roadBearing : arrowHeadingRendered;
+      const targetBearing = S.northUp ? 0 : ((S.roadBearing != null) ? S.roadBearing : arrowHeadingRendered);
       const db = ((targetBearing - camState.bearing + 540) % 360) - 180;
       camState.bearing = (camState.bearing + db * kc + 360) % 360;
       camState.zoom = damp(camState.zoom, arrowZoom, 1.5, dtc);
@@ -2432,7 +2785,10 @@ function arrowFrame(now) {
   if (S.navigating && S.route && S.route.shape.length > 2 && now - (arrowFrame._tb || 0) > 500) {
     arrowFrame._tb = now;
     const f = fracIdxAlong(S.route.shape, arrowRendered);
-    if (S._maxShapeIdx == null || f > S._maxShapeIdx) S._maxShapeIdx = f;
+    // Hadkan kemajuan per langkah supaya lokasi melompat (GPS drift besar)
+    // tidak mengheret progres terus ke hujung laluan. 40 titik ≈ 200–800 m.
+    const capped = (S._maxShapeIdx == null) ? f : Math.min(f, S._maxShapeIdx + 40);
+    if (S._maxShapeIdx == null || capped > S._maxShapeIdx) S._maxShapeIdx = capped;
     const ff = Math.min(S._maxShapeIdx, S.route.shape.length - 1);
     if (S._lastBoundF == null || Math.abs(ff - S._lastBoundF) > 0.02) {
       S._lastBoundF = ff;
@@ -2447,14 +2803,19 @@ function followBearing(bearing, centerPos, zoom) {
   const h = window.innerHeight;
   const topPad = Math.round(h * 0.52);      // seimbang: nampak jalan depan, arrow tak terlalu bawah
   const bottomPad = Math.round(h * 0.08);   // ruang bawah untuk bar navigasi
-  const cam = { center: centerPos || S.userPos, zoom: zoom || 17, pitch: 30, bearing,
+  // Utara-di-atas (pilihan pengguna) dan 2D/3D dikawal di sini juga — satu
+  // tempat sahaja yang menentukan bearing & pitch, jadi tiada dua sistem
+  // bergaduh (punca peta berputar sendiri).
+  const brg = S.northUp ? 0 : bearing;
+  const pitch = (S.pitch3d === false) ? 0 : 30;
+  const cam = { center: centerPos || S.userPos, zoom: zoom || 17, pitch, bearing: brg,
     padding: { top: topPad, bottom: bottomPad, left: 60, right: 80 } };
   // Waze-style: posisi & sudut kamera JUMP serta-merta (tak bergegar bila
   // GPS update 1Hz). Animasi 800ms bertindih setiap panggilan = anak panah terapung.
   S.map.jumpTo(cam);
   // Rotation anak panah: guna bearing peta (stabil), bukan heading GPS yang bergegar
   if (S.userMarker && S.userMarker.setRotation) {
-    S.userMarker.setRotation(bearing);
+    S.userMarker.setRotation(brg === 0 && S.northUp ? (S.heading || bearing) : bearing);
   }
 }
 
@@ -2509,6 +2870,7 @@ function speak(text) {
     if (!('speechSynthesis' in window)) return;
     speechSynthesis.cancel();
     if (!text) return; // kosong = hentikan TTS
+    if (S.muted) return; // senyap: pengguna matikan panduan suara
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ms-MY';
     // watak suara: kadar + nada ubah untuk kesan anime/kucing/dll
@@ -2529,7 +2891,7 @@ function setupButtons() {
     if (S.userPos) S.map.easeTo({ center:S.userPos, zoom:15 });
     else getLocation();
   });
-  $('darkbtn').addEventListener('click', toggleDark);
+  $('darkbtn').addEventListener('click', () => toggleDark(true));
   $('homebtn').addEventListener('click', () => { goHome(); $('quickmenu').classList.add('hidden'); });
   $('parkbtn').addEventListener('click', () => { toggleParking(); $('quickmenu').classList.add('hidden'); });
   // Menu "Lagi" toggle
@@ -2756,6 +3118,11 @@ if ('serviceWorker' in navigator) {
 S.darkMode = localStorage.getItem('halaTuju.dark') === '1';
 S.darkStyle = localStorage.getItem('halaTuju.darkStyle') || 'dark';
 S.buildings3D = localStorage.getItem('halaTuju.buildings3D') !== '0';
+S._darkManual = localStorage.getItem('halaTuju.darkManual') === '1';
+S.muted = localStorage.getItem('halaTuju.muted') === '1';
+S.pitch3d = localStorage.getItem('halaTuju.pitch3d') !== '0';
+S.northUp = false;
+document.body.classList.toggle('night', S.darkMode);
 
 // Telemetry: rakam semua ralat JS tak ditangkap (untuk pemantauan)
 window.addEventListener('error', e => telLog('js_error', e.message + ' @' + (e.filename||'').split('/').pop() + ':' + e.lineno));
@@ -2828,6 +3195,8 @@ function setupMapOptions() {
       else if (mode === 'fiord') { S.darkMode = true; S.darkStyle = 'fiord'; }
       else if (mode === 'day') { S.darkMode = false; }
       else if (mode === '3d') { S.buildings3D = !S.buildings3D; }
+      S._darkManual = true;   // pilihan manual — auto day/night berhenti campur tangan
+      localStorage.setItem('halaTuju.darkManual', '1');
       localStorage.setItem('halaTuju.dark', S.darkMode ? '1' : '0');
       localStorage.setItem('halaTuju.darkStyle', S.darkStyle);
       localStorage.setItem('halaTuju.buildings3D', S.buildings3D ? '1' : '0');
@@ -2840,12 +3209,12 @@ function setupMapOptions() {
 
 function applyMapStyle() {
   const style = mapStyleURL();
-  const onLoaded = () => { addRouteLayers(); addBuilding3DLayer(); };
+  document.body.classList.toggle('night', S.darkMode);
   S.map.setStyle(style, { diff: false });
-  S.map.once('styledata', () => {
-    if (S.map.isStyleLoaded()) onLoaded();
-    else S.map.once('idle', onLoaded);
-  });
+  S.map.once('style.load', () => { addRouteLayers(); addBuilding3DLayer(); });
+  setTimeout(() => {
+    if (S.map && S.map.isStyleLoaded() && !S.map.getSource('route')) addRouteLayers();
+  }, 2000);
 }
 
 // ---- R&R / Tol (gaya TuJu) ----

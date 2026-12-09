@@ -1,8 +1,9 @@
-const CACHE = 'hala-tuju-v71';
+const CACHE = 'hala-tuju-v75';
 const SHELL = [
   './index.html',
   './style.css',
   './app.js',
+  './ui.js',
   './places-johor.js',
   './rnr-johor.js',
   './manifest.json',
