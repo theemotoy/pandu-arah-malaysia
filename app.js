@@ -185,6 +185,43 @@ function maneuverSVG(dir) {
   return '<svg viewBox="0 0 24 24">' + body + '</svg>';
 }
 
+// ---- Kongsi ETA (gaya Waze/Maps "share drive") ----
+// Bina satu mesej ringkas + pautan peta, guna Web Share (telefon),
+// sandaran: salin ke papan klip.
+function shareTrip() {
+  if (!S.route || !S.navigating) return;
+  const curIdx = S._curIdx != null ? S._curIdx : 0;
+  const sec = remainingTimeSec(curIdx);
+  const tiba = sec > 0 ? formatTimeBM(new Date(Date.now() + sec * 1000)) : '';
+  const baki = S.route.distance != null
+    ? Math.max(0, S.route.distance - distanceAlong(S.route.shape, 0, curIdx)) : null;
+  const dest = S.dest || {};
+  const destName = dest.name || 'destinasi';
+  const lat = dest.lat != null ? dest.lat : S.route.shape[S.route.shape.length - 1][1];
+  const lng = dest.lng != null ? dest.lng : S.route.shape[S.route.shape.length - 1][0];
+  const link = 'https://www.openstreetmap.org/?mlat=' + lat.toFixed(5) +
+               '&mlon=' + lng.toFixed(5) + '#map=17/' + lat.toFixed(5) + '/' + lng.toFixed(5);
+
+  let msg = 'Saya dalam perjalanan ke ' + destName + '.';
+  if (tiba) msg += ' Dijangka tiba ' + tiba;
+  if (baki != null) msg += ' (baki ' + fmtDist(baki) + ')';
+  msg += '. Lokasi: ' + link;
+
+  if (navigator.share) {
+    navigator.share({ title: 'HalaTuju', text: msg }).catch(() => {});
+    return;
+  }
+  const done = () => toast('📋 ETA disalin — tampal ke WhatsApp/SMS');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(msg).then(done, () => toast('❌ Tidak dapat salin'));
+  } else {
+    const t = document.createElement('textarea');
+    t.value = msg; document.body.appendChild(t); t.select();
+    try { document.execCommand('copy'); done(); } catch (e) { toast('❌ Tidak dapat salin'); }
+    t.remove();
+  }
+}
+
 // ---- Senarai langkah (turn list) ----
 // Helaian penuh: semua simpang perjalanan, langkah semasa ditonjolkan.
 // Dibuka dengan mengetik banner navigasi (lihat initNav).
@@ -2015,6 +2052,8 @@ function startNavigation() {
       openStepList();
     });
     $('stepclose').addEventListener('click', closeStepList);
+    const sb = $('sharebtn');
+    if (sb && !sb._shareWired) { sb._shareWired = true; sb.addEventListener('click', shareTrip); }
     $('stepmodal').addEventListener('click', (e) => {
       if (e.target === $('stepmodal')) closeStepList();
     });
@@ -2543,7 +2582,11 @@ function formatTimeBM(d) {
 function updateSpeedDisplay() {
   const box = $('speedbox');
   $('speedval').textContent = Math.round(S.speed);
-  box.classList.toggle('over', S.speed > 120);
+  // Amaran guna HAD JALAN sebenar bila diketahui (bukan 120 keras: had
+  // kebangsaan 110, dan jalan bandar 60-90). Tanpa had: ambang berhati-hati.
+  const lim = parseInt($('limitval').textContent, 10);
+  const over = lim ? S.speed > lim : S.speed > 120;
+  box.classList.toggle('over', over);
 }
 
 // ---- Had laju (dari OSM via Overpass, graceful fallback) ----
