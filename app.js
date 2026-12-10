@@ -211,8 +211,16 @@ function renderStepList() {
   });
   box.innerHTML = rows.join('');
   const sum = $('stepsummary');
-  if (sum) sum.textContent = S.steps.length + ' langkah · ' +
-    fmtDist(S.route ? S.route.distance : 0) + ' · ' + etaText(S.route ? S.route.duration : 0);
+  if (sum) {
+    // Masa baki = jumlah tempoh langkah dari posisi kini; jam ketibaan dikira terus
+    // (etaText perlukan curIdx, jadi tidak sesuai di sini).
+    const remSec = S.steps.slice(cur).reduce((a, st) => a + (st.time || 0), 0) ||
+      (S.route ? S.route.duration : 0);
+    const tiba = remSec > 0 ? formatTimeBM(new Date(Date.now() + remSec * 1000)) : '';
+    sum.textContent = S.steps.length + ' langkah · ' +
+      fmtDist(S.route ? S.route.distance : 0) +
+      (tiba ? ' · Tiba ' + tiba : '');
+  }
   const now = box.querySelector('.step-item.now');
   if (now && now.scrollIntoView) now.scrollIntoView({ block: 'center' });
 }
