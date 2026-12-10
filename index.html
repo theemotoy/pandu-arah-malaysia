@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link href="https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.css" rel="stylesheet">
-<link href="style.css?v=70" rel="stylesheet">
+<link href="style.css?v=71" rel="stylesheet">
 </head>
 <body>
 <div id="map"></div>
@@ -199,6 +199,20 @@
   <div id="navprog"><div id="navprogfill"></div></div>
 </div>
 
+<!-- Senarai langkah (turn list) — ketik banner masa navigasi untuk buka -->
+<div id="stepmodal" class="hidden">
+  <div class="step-sheet">
+    <div class="step-head">
+      <div class="step-headtext">
+        <div class="step-title">Langkah perjalanan</div>
+        <div id="stepsummary" class="step-sub"></div>
+      </div>
+      <button id="stepclose" class="step-x" aria-label="Tutup">&times;</button>
+    </div>
+    <div id="steplist" class="step-list"></div>
+  </div>
+</div>
+
 <!-- Chip amaran bahaya di hadapan (kamera/polis/kemalangan) -->
 <div id="alertsbar" class="hidden"></div>
 
@@ -328,7 +342,7 @@ else console.error('MapLibre tidak dapat dimuat dari mana-mana CDN');
 </script>
 <script src="places-johor.js?v=44"></script>
 <script src="rnr-johor.js?v=44"></script>
-<script src="app.js?v=83"></script>
+<script src="app.js?v=84"></script>
 <script src="ui.js?v=7"></script>
 </body>
 </html>

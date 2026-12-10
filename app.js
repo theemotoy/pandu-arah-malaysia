@@ -185,6 +185,44 @@ function maneuverSVG(dir) {
   return '<svg viewBox="0 0 24 24">' + body + '</svg>';
 }
 
+// ---- Senarai langkah (turn list) ----
+// Helaian penuh: semua simpang perjalanan, langkah semasa ditonjolkan.
+// Dibuka dengan mengetik banner navigasi (lihat initNav).
+function renderStepList() {
+  const box = $('steplist'); if (!box) return;
+  if (!S.steps || !S.steps.length) { box.innerHTML = ''; return; }
+  const cur = S.stepIdx || 0;
+  const shape = (S.route && S.route.shape) || [];
+  const curIdx = S._curIdx != null ? S._curIdx : 0;
+  const rows = S.steps.map((st, i) => {
+    const cls = i < cur ? 'step-item past' : (i === cur ? 'step-item now' : 'step-item');
+    const nm = st.name ? escapeHtml(st.name) : '';
+    let d = '';
+    if (i === cur) {
+      d = S._distToManeuver != null ? fmtDist(S._distToManeuver) : '';
+    } else if (i > cur && st.beginIndex != null && shape.length) {
+      d = fmtDist(Math.max(0, distanceAlong(shape, curIdx, st.beginIndex)));
+    }
+    return '<div class="' + cls + '">' +
+      '<div class="step-ic">' + maneuverSVG(st.dir) + '</div>' +
+      '<div class="step-tx"><div class="step-main">' + escapeHtml(st.text) + '</div>' +
+      (nm ? '<div class="step-road">' + nm + '</div>' : '') + '</div>' +
+      '<div class="step-d">' + d + '</div></div>';
+  });
+  box.innerHTML = rows.join('');
+  const sum = $('stepsummary');
+  if (sum) sum.textContent = S.steps.length + ' langkah · ' +
+    fmtDist(S.route ? S.route.distance : 0) + ' · ' + etaText(S.route ? S.route.duration : 0);
+  const now = box.querySelector('.step-item.now');
+  if (now && now.scrollIntoView) now.scrollIntoView({ block: 'center' });
+}
+function openStepList() {
+  if (!S.steps || !S.steps.length) return;
+  renderStepList();
+  $('stepmodal').classList.remove('hidden');
+}
+function closeStepList() { $('stepmodal').classList.add('hidden'); }
+
 // ---- Inisialisasi peta ----
 // Gaya peta: liberty (siang), dark/fiord (malam), bright (siang terang).
 function mapStyleURL() {
@@ -1961,6 +1999,18 @@ function startNavigation() {
   document.body.classList.add('navigating');
   $('routepanel').classList.add('hidden');
   $('navbanner').classList.remove('hidden');
+  // Ketik banner -> senarai langkah (butang 3D/north/mute dihentikan di atas).
+  if (!$('navbanner')._stepWired) {
+    $('navbanner')._stepWired = true;
+    $('navbanner').addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      openStepList();
+    });
+    $('stepclose').addEventListener('click', closeStepList);
+    $('stepmodal').addEventListener('click', (e) => {
+      if (e.target === $('stepmodal')) closeStepList();
+    });
+  }
   $('navtools').classList.remove('hidden');
   $('placecard').classList.add('hidden');
   $('searchbar').classList.add('hidden');
@@ -2003,6 +2053,7 @@ function stopNavigation() {
   stopBackgroundAudio(); // henti audio latar
   stopTripRecording(); // simpan jejak GPX
   $('navbanner').classList.add('hidden');
+  closeStepList();
   $('navtools').classList.add('hidden');
   $('alertsbar').classList.add('hidden');
   $('searchbar').classList.remove('hidden');
@@ -2259,6 +2310,7 @@ function updateNavigation() {
     HT.guidance(next, { dist: distToManeuver, next: nextNext, curIdx: curIdx, shape: shape });
   }
   // navremaining kini bebas — guna untuk baki jarak
+  S._curIdx = curIdx; S._distToManeuver = distToManeuver;
   $('navremaining').textContent = 'Baki ' + fmtDist(Math.max(0, S.route.distance - distanceAlong(shape, 0, curIdx)));
 
   // =====================================================================
