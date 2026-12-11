@@ -29,6 +29,7 @@ const S = {
   trafficSegments: [],    // data trafik semasa untuk warna laluan
   speedCameras: [],       // kamera had laju berdekatan (untuk amaran)
   darkStyle: 'dark',      // 'dark' atau 'fiord' (mod malam)
+  dayStyle: 'liberty',    // 'liberty' | 'bright' | 'positron' (mod siang)
   buildings3D: true,      // bangunan 3D semasa navigasi
   route: null,            // laluan dipilih {shape, steps, distance, duration}
   allRoutes: [],          // semua laluan (utama + alternatif)
@@ -269,12 +270,15 @@ function openStepList() {
 function closeStepList() { $('stepmodal').classList.add('hidden'); }
 
 // ---- Inisialisasi peta ----
-// Gaya peta: liberty (siang), dark/fiord (malam), bright (siang terang).
+// Gaya peta (semua dari OpenFreeMap, dihidangkan langsung jadi sentiasa terkini):
+//   siang  : liberty | bright | positron
+//   malam  : dark | fiord
+const DAY_STYLES = ['liberty', 'bright', 'positron'];
 function mapStyleURL() {
-  if (S.darkMode) return S.darkStyle === 'fiord'
-    ? 'https://tiles.openfreemap.org/styles/fiord'
-    : 'https://tiles.openfreemap.org/styles/dark';
-  return 'https://tiles.openfreemap.org/styles/liberty';
+  if (S.darkMode) return 'https://tiles.openfreemap.org/styles/' +
+    (S.darkStyle === 'fiord' ? 'fiord' : 'dark');
+  return 'https://tiles.openfreemap.org/styles/' +
+    (DAY_STYLES.includes(S.dayStyle) ? S.dayStyle : 'liberty');
 }
 
 function initMap() {
@@ -3224,6 +3228,7 @@ if ('serviceWorker' in navigator) {
 // pulih mod malam + gaya peta + 3D
 S.darkMode = localStorage.getItem('halaTuju.dark') === '1';
 S.darkStyle = localStorage.getItem('halaTuju.darkStyle') || 'dark';
+S.dayStyle = localStorage.getItem('halaTuju.dayStyle') || 'liberty';
 S.buildings3D = localStorage.getItem('halaTuju.buildings3D') !== '0';
 S._darkManual = localStorage.getItem('halaTuju.darkManual') === '1';
 S.muted = localStorage.getItem('halaTuju.muted') === '1';
@@ -3300,12 +3305,16 @@ function setupMapOptions() {
       const mode = btn.dataset.mode;
       if (mode === 'night') { S.darkMode = true; S.darkStyle = 'dark'; }
       else if (mode === 'fiord') { S.darkMode = true; S.darkStyle = 'fiord'; }
+      else if (mode === 'liberty' || mode === 'bright' || mode === 'positron') {
+        S.darkMode = false; S.dayStyle = mode;
+      }
       else if (mode === 'day') { S.darkMode = false; }
       else if (mode === '3d') { S.buildings3D = !S.buildings3D; }
       S._darkManual = true;   // pilihan manual — auto day/night berhenti campur tangan
       localStorage.setItem('halaTuju.darkManual', '1');
       localStorage.setItem('halaTuju.dark', S.darkMode ? '1' : '0');
       localStorage.setItem('halaTuju.darkStyle', S.darkStyle);
+      localStorage.setItem('halaTuju.dayStyle', S.dayStyle);
       localStorage.setItem('halaTuju.buildings3D', S.buildings3D ? '1' : '0');
       applyMapStyle();
       $('mapmodal').classList.add('hidden');
